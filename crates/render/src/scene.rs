@@ -64,6 +64,7 @@ mod alpha;
 mod body;
 #[path = "scene_doors.rs"]
 mod doors;
+pub use doors::LeafPose;
 #[path = "scene_effects.rs"]
 mod effects;
 mod face;
