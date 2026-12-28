@@ -499,6 +499,7 @@ impl<A: AudioOut> Session<A> {
                             emittance: None,
                             alternate: None,
                             water: None,
+                            still: false,
                         }]);
                     }
                     self.player_body.shown = Some(gear.clone());
@@ -567,6 +568,7 @@ impl<A: AudioOut> Session<A> {
                         emittance: None,
                         alternate: None,
                         water: None,
+                        still: false,
                     }]);
                 }
                 self.player_body.view_shown = Some(gear.clone());
