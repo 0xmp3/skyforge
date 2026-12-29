@@ -149,6 +149,7 @@ pub fn torch_light(position: Vec3) -> PointLight {
         falloff: 1.0,
         flicker: None,
         emittance: None,
+        casts: false,
     }
 }
 

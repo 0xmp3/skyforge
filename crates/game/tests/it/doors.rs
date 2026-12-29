@@ -192,6 +192,7 @@ fn a_faded_frame_scales_every_light_toward_black() {
         falloff: 1.0,
         flicker: None,
         emittance: None,
+        casts: false,
     });
     assert_eq!(doors::faded(&l, 0.0), l);
     let half = doors::faded(&l, 0.5);

@@ -76,6 +76,7 @@ pub fn lighting() -> Lighting {
             falloff: 1.0,
             flicker: None,
             emittance: None,
+            casts: false,
         }],
         image_space: None,
         ..Lighting::default()

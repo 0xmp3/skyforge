@@ -107,6 +107,7 @@ mod tests {
             falloff: 1.0,
             flicker: None,
             emittance,
+            casts: false,
         };
         let mut lights = [light(Some((1, 2.0))), light(Some((2, 2.0))), light(None)];
         e.light(&mut lights, resolve, &day);

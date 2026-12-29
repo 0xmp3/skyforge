@@ -3020,6 +3020,7 @@ mod tests {
             falloff: 1.0,
             flicker: None,
             emittance: None,
+            casts: false,
         });
         let mut dark = torch.clone();
         dark.id = id(2);

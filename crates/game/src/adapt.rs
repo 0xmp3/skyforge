@@ -452,6 +452,9 @@ pub const LIGHT_OFF_BY_DEFAULT: u32 = 0x0020;
 /// LIGH `DATA` flag: a negative light, which removes light.
 pub const LIGHT_NEGATIVE: u32 = 0x0004;
 
+/// LIGH `DATA` flags of a light that throws shadows ("Shadow Spotlight",
+/// "Shadow Hemisphere", "Shadow OmniDirectional": UESP).
+const LIGHT_CASTS: u32 = 0x0400 | 0x0800 | 0x1000;
 /// LIGH `DATA` flags of a light that flickers ("Flicker", "Flicker Slow":
 /// xEdit's definitions; no source says what slows the second).
 const LIGHT_FLICKERS: u32 = 0x0008 | 0x0040;
@@ -531,6 +534,7 @@ pub fn point_light_when_enabled(l: &LightInstance) -> Option<PointLight> {
         },
         flicker: flicker(l, intensity),
         emittance: emittance(l, intensity),
+        casts: l.data.flags & LIGHT_CASTS != 0,
     })
 }
 
@@ -1088,6 +1092,23 @@ mod tests {
         assert_eq!(point_light(&l).unwrap().emittance, Some((9, -2.0)));
         l.fade = 0.0;
         assert!(point_light(&l).is_none());
+    }
+
+    #[test]
+    fn three_kinds_of_light_throw_shadows() {
+        let mut l = light(512, None, 0x0000_80FF, false);
+        let mut casts = |flags| {
+            l.data.flags = flags;
+            point_light(&l).unwrap().casts
+        };
+        assert!(
+            [0x0400, 0x0800, 0x1000, 0x1009]
+                .map(&mut casts)
+                .iter()
+                .all(|c| *c)
+        );
+        // Dynamic, a plain spotlight, portal-strict.
+        assert!(![0, 0x0001, 0x0200, 0x2009].map(&mut casts).contains(&true));
     }
 
     #[test]

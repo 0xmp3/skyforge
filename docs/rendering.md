@@ -339,7 +339,7 @@ sun where nothing in the map lies nearer to it (`shadow.rs`, `shadow_gpu.rs`,
   `bDrawLandShadows=0`. Both sides of a face cast, since many walls and rocks
   are open at the back.
 - **What receives**: the landscape, lit shapes and grass; the sun's light and
-  gloss are dimmed, the ambient and the lamps are not. Distant LOD receives
+  gloss are dimmed, the ambient and the lamps are not (indoors: below). Distant LOD receives
   what the loaded cells throw on it (they end 8192 units from an eye at a cell's
   border, short of the Ultra preset's distance) and casts none. By night the moon casts them. Under a sky only.
 - **Still edges**: a map covers the ball around all the camera sees up to its
@@ -358,7 +358,7 @@ preset, off and on: Riverwood's street 3.7 and 6.1 ms, over its houses 4.1 and
 
 TODO(unverified): the fade over the last tenth of the distance, the softness of
 the edges, the blend between the maps, the sun's step, `Cast_Shadows` on blended
-and faded shapes. Not done: lamps' shadows, indoor ones (`fInteriorShadowDistance`), the
+and faded shapes. Not done: lamps' shadows outdoors, the
 focus maps (`iNumFocusShadow`), the sun's glint on shaded water.
 
 ## Ambient occlusion
@@ -383,6 +383,30 @@ Riverwood's grass keeps 0.82 there and 0.83 here at 11:00. Cost on an RX 9070 XT
 TODO(unverified): the very brightest surfaces, where the original's is weaker; the
 narrowest corners, where it is stronger (a wall behind a chair 0.68 there, 0.88
 here). Ground under grass is darker here, since grass grows more evenly.
+
+## The lamps' shadows
+
+Indoors, where there is no sun, the same maps are the lamps' (`LampShadows` in
+`shadow.rs`, `lamp_shadow` in `shader.wgsl`): six for each, the sides of a cube
+around it.
+
+- **Which lamps**: those whose `LIGH` `DATA` flags say so (0x0400 spotlight, 0x0800
+  hemisphere, 0x1000 all around; UESP). In the vanilla interiors that is 2063 of 13390,
+  in 621 of 759 cells. Of those whose light is in view and begins within
+  `fInteriorShadowDistance` of the eye, the four nearest. `--no-shadows` turns them off.
+- **What casts** is as for the sun. Lit shapes receive; land and grass do not.
+- A side whose light lies out of view is left empty, and a map is given only what
+  stands within its lamp's reach. At most 1024 texels a side.
+- Seen beside photographs of the Bannered Mare without mods: the shadows of a chair, a
+  table, a bench and two stools fall in the same places.
+
+Cost on an RX 9070 XT at 1920×1080, median, without and with: Dragonsreach 2.7 and
+3.4 ms, Bleak Falls Barrow's entrance 2.6 and 4.3.
+
+TODO(unverified): how many lamps the original lets throw shadows, how sharp their
+edges are, its near plane. The fifth lamp's shadows vanish at once as another comes
+nearer. Spotlights and hemispheres shine all around here, and so do their shadows.
+Places indoors that show the sky have the sun's shadows instead.
 
 ## Light in the air
 

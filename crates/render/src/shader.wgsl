@@ -84,6 +84,7 @@ const COVER: u32 = 536870912u;
 // The sun's shadow maps (shadow.rs); taken as a whole by the passes with
 // their own shaders and left out where there are none (`shadow_source`).
 const MAX_CASCADES: u32 = 4u;
+const MAX_LAMPS: u32 = 4u;
 // The part of a map's half width over which it blends into the next one.
 const CASCADE_BLEND: f32 = 0.1;
 // Texels a look-up may reach from its point.
@@ -96,6 +97,11 @@ struct SunShadow {
     texel: vec4<f32>,
     // x: maps, y: shadow distance, z: fade range before it, w: 1 / size.
     params: vec4<f32>,
+    // Indoors the maps are the lamps', six for each; xyz: where one stands.
+    lamps: array<vec4<f32>, MAX_LAMPS>,
+    // x: lamps, y: world units a texel covers one unit from the lamp,
+    // z: near plane, w: half a map's width one unit from the lamp.
+    lamp_params: vec4<f32>,
 };
 @group(0) @binding(1) var<uniform> sun_maps: SunShadow;
 @group(0) @binding(2) var t_sun_depth: texture_depth_2d_array;
@@ -150,6 +156,55 @@ fn sun_shadow(world: vec3<f32>, n: vec3<f32>) -> f32 {
         return mix(1.0, lit, fade);
     }
     return 1.0;
+}
+// The share of the light of the lamp at `lamp` that reaches `world`, on a
+// surface whose own normal is `n`: 1 for a lamp that throws no shadow.
+fn lamp_shadow(lamp: vec3<f32>, world: vec3<f32>, n: vec3<f32>) -> f32 {
+    let lamps = min(u32(sun_maps.lamp_params.x), MAX_LAMPS);
+    var which = lamps;
+    for (var i = 0u; i < lamps; i++) {
+        if all(sun_maps.lamps[i].xyz == lamp) {
+            which = i;
+        }
+    }
+    if which == lamps {
+        return 1.0;
+    }
+    // Moved off the surface as `sun_through_map` does it, by its slant to the
+    // side of the cube; a texel is wider the farther it lies from the lamp.
+    let from_lamp = world - lamp;
+    let reach = max(max(abs(from_lamp.x), abs(from_lamp.y)), abs(from_lamp.z));
+    let facing = dot(n, select(vec3<f32>(0.0), sign(from_lamp), abs(from_lamp) == vec3<f32>(reach)));
+    let slant = sqrt(max(1.0 - facing * facing, 0.0));
+    let v = from_lamp + n * reach * sun_maps.lamp_params.y * (0.5 + 2.0 * slant);
+    // The side of the cube, as `SIDES` in shadow.rs has them.
+    let a = abs(v);
+    var side = 4u;
+    var ahead = a.z;
+    var at = vec2<f32>(-v.x * sign(v.z), v.y);
+    if a.x >= a.y && a.x >= a.z {
+        side = 0u;
+        ahead = a.x;
+        at = vec2<f32>(-v.y * sign(v.x), v.z);
+    } else if a.y >= a.z {
+        side = 2u;
+        ahead = a.y;
+        at = vec2<f32>(v.x * sign(v.y), v.z);
+    }
+    let axis = select(select(v.z, v.y, side == 2u), v.x, side == 0u);
+    side += select(0u, 1u, axis < 0.0);
+    ahead = max(ahead, 1e-3);
+    let uv = at / (ahead * sun_maps.lamp_params.w) * vec2<f32>(0.5, -0.5) + 0.5;
+    let depth = min(sun_maps.lamp_params.z / ahead, 1.0);
+    var lit = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let w = f32((2 - abs(x)) * (2 - abs(y))) / 16.0;
+            let tap = uv + vec2<f32>(f32(x), f32(y)) * sun_maps.params.w;
+            lit += w * textureSampleCompareLevel(t_sun_depth, s_sun_depth, tap, which * 6u + side, depth);
+        }
+    }
+    return lit;
 }
 // End of the sun's shadow maps.
 
@@ -875,7 +930,10 @@ fn shade_fragment(in: VsOut, front: bool) -> vec4<f32> {
         // (color.w); negative lights carry a negative colour.
         let att = pow(clamp(1.0 - d / r, 0.0, 1.0), max(p.color.w, 0.01));
         let l = to_l / max(d, 1e-4);
-        let ndl = max(dot(n, l), 0.0);
+        var ndl = max(dot(n, l), 0.0);
+        if ndl * att > 0.0 {
+            ndl *= lamp_shadow(p.position_radius.xyz, in.world, n_own);
+        }
         light += p.color.rgb * ndl * att;
         if spec_on {
             let h = normalize(l + view);
