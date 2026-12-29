@@ -93,8 +93,8 @@ cell and model, culled per cell, fading out from `--grass-fade-distance`
 flagged "No Grass" (`WRLD` `DATA`, the walled cities) grow none.
 
 A point of the ground grows a texture's grass with the chance density times share.
-In vanilla the shares themselves make the tufts: single points at full strength, 128
-units apart, with none around them. Tried against two photographs without mods
+In the two places photographed the shares themselves make the tufts: there the data
+has single points at full strength, 128 units apart, with none around them. Tried against two photographs without mods
 (Riverwood's field, the tundra by Whiterun's stables), by where the picture differs
 from one without grass: with the share the correlation is 0.74 and 0.48, with its
 square 0.68 and 0.32, its fourth power 0.55 and 0.14, only above half 0.64 and none,

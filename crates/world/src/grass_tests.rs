@@ -481,34 +481,78 @@ fn layers_do_not_take_each_others_grass() {
     assert_eq!(shares(0.75, 0.75), [0.0, 0.75, 0.75]);
 }
 
+/// Between the points the shares go over the drawn triangles, the base's too.
+#[test]
+fn shares_go_straight_over_the_drawn_triangles() {
+    let layer = |points: &[(usize, usize)]| {
+        let mut opacity = vec![0.0; QUAD_GRID * QUAD_GRID];
+        for (r, c) in points {
+            opacity[r * QUAD_GRID + c] = 1.0;
+        }
+        TextureLayer {
+            texture: tex(TEX_B),
+            layer: 0,
+            opacity,
+        }
+    };
+    let at = |layers: &[TextureLayer], col: f32, row: f32| {
+        let mut out = Vec::new();
+        texture_weights(layers, col, row, &mut out);
+        out
+    };
+    // Two full layers at one point leave the base nothing there, half of it
+    // halfway to the next.
+    let two = [layer(&[(4, 4)]), layer(&[(4, 4)])];
+    assert_eq!(at(&two, 4.0, 4.0), [0.0, 1.0, 1.0]);
+    assert_eq!(at(&two, 4.5, 4.0), [0.5, 0.5, 0.5]);
+    // In the middle of the squares beside a full point: half of it where the
+    // diagonal goes through the point, else nothing.
+    for (r, c) in [(4, 4), (5, 5), (4, 5), (5, 4)] {
+        let one = [layer(&[(r, c)])];
+        let on = if (r + c) % 2 == 0 { 0.5 } else { 0.0 };
+        for (dc, dr) in [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] {
+            let got = at(&one, c as f32 + dc, r as f32 + dr);
+            assert_eq!(got, [1.0 - on, on], "{r} {c} {dc} {dr}");
+        }
+    }
+    // The last point of the quadrant.
+    let corner = [layer(&[(16, 16)])];
+    assert_eq!(at(&corner, 16.0, 16.0), [0.0, 1.0]);
+}
+
 /// Grass stands on the triangles that are drawn, whose diagonals alternate.
 #[test]
 fn grass_stands_on_the_drawn_triangles() {
     // Corners south-west, south-east, north-west and north-east of a square.
-    let square = |col: usize, corners: [f32; 4]| {
+    let square = |row: usize, col: usize, corners: [f32; 4]| {
         let mut h = vec![0.0; LAND_GRID * LAND_GRID];
         for (i, z) in corners.into_iter().enumerate() {
-            h[(4 + i / 2) * LAND_GRID + col + i % 2] = z;
+            h[(row + i / 2) * LAND_GRID + col + i % 2] = z;
         }
         move |x: f32, y: f32| {
             let at = |v: f32, n: f32| (n + v) * VERTEX_SPACING;
-            ground(&h, at(x, col as f32), at(y, 4.0)).0
+            ground(&h, at(x, col as f32), at(y, row as f32)).0
         }
     };
     let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a}, not {b}");
+    let ridge = [80.0, 0.0, 0.0, 80.0];
     // Split from south-west to north-east: a ridge along it.
-    let even = square(4, [80.0, 0.0, 0.0, 80.0]);
-    near(even(0.5, 0.5), 80.0);
-    near(even(0.75, 0.25), 40.0);
-    near(even(0.25, 0.75), 40.0);
+    for (row, col) in [(4, 4), (5, 5)] {
+        let z = square(row, col, ridge);
+        near(z(0.5, 0.5), 80.0);
+        near(z(0.75, 0.25), 40.0);
+        near(z(0.25, 0.75), 40.0);
+    }
     // Split the other way: the same corners make a valley.
-    let odd = square(5, [80.0, 0.0, 0.0, 80.0]);
-    near(odd(0.5, 0.5), 0.0);
-    near(odd(0.25, 0.25), 40.0);
-    near(odd(0.75, 0.75), 40.0);
-    // Corners of four heights are met in both.
-    for col in [4, 5] {
-        let z = square(col, [10.0, 20.0, 30.0, 40.0]);
+    for (row, col) in [(4, 5), (5, 4)] {
+        let z = square(row, col, ridge);
+        near(z(0.5, 0.5), 0.0);
+        near(z(0.25, 0.25), 40.0);
+        near(z(0.75, 0.75), 40.0);
+    }
+    // Corners of four heights are met in each, up to the cell's edge.
+    for (row, col) in [(4, 4), (4, 5), (31, 31), (30, 31)] {
+        let z = square(row, col, [10.0, 20.0, 30.0, 40.0]);
         near(z(0.0, 0.0), 10.0);
         near(z(0.999_99, 0.0), 20.0);
         near(z(0.0, 0.999_99), 30.0);

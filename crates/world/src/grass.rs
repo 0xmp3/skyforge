@@ -165,27 +165,26 @@ fn bilinear(grid: &[f32], n: usize, col: f32, row: f32) -> f32 {
     })
 }
 
-/// Height of the landscape's triangle at `(col, row)`: the squares are split
-/// from south-west to north-east and the other way in turn, as they are drawn
-/// (`sky_render::terrain`).
-fn triangle_height(heights: &[f32], col: f32, row: f32) -> f32 {
+/// The corners `(row, col)` of the drawn triangle at `(col, row)` of an `n`×`n`
+/// grid, and how much each one counts there: the squares are split from
+/// south-west to north-east and the other way in turn (`sky_render::terrain`).
+fn triangle(n: usize, col: f32, row: f32) -> [((usize, usize), f32); 3] {
     let (c, r) = (
-        (col.floor() as usize).min(LAND_GRID - 2),
-        (row.floor() as usize).min(LAND_GRID - 2),
+        (col.floor() as usize).min(n - 2),
+        (row.floor() as usize).min(n - 2),
     );
     let (u, v) = (col - c as f32, row - r as f32);
-    let at = |r: usize, c: usize| heights[r * LAND_GRID + c];
-    let (sw, se, nw, ne) = (at(r, c), at(r, c + 1), at(r + 1, c), at(r + 1, c + 1));
+    let (sw, se, nw, ne) = ((r, c), (r, c + 1), (r + 1, c), (r + 1, c + 1));
     if (r + c).is_multiple_of(2) {
         if u >= v {
-            sw + (se - sw) * u + (ne - se) * v
+            [(sw, 1.0 - u), (se, u - v), (ne, v)]
         } else {
-            sw + (ne - nw) * u + (nw - sw) * v
+            [(sw, 1.0 - v), (nw, v - u), (ne, u)]
         }
     } else if u + v <= 1.0 {
-        sw + (se - sw) * u + (nw - sw) * v
+        [(sw, 1.0 - u - v), (se, u), (nw, v)]
     } else {
-        ne + (nw - ne) * (1.0 - u) + (se - ne) * (1.0 - v)
+        [(ne, u + v - 1.0), (nw, 1.0 - u), (se, 1.0 - v)]
     }
 }
 
@@ -197,7 +196,10 @@ pub fn ground(heights: &[f32], x: f32, y: f32) -> (f32, [f32; 3]) {
         (x / VERTEX_SPACING).clamp(0.0, max),
         (y / VERTEX_SPACING).clamp(0.0, max),
     );
-    let z = triangle_height(heights, col, row);
+    let z = triangle(LAND_GRID, col, row)
+        .into_iter()
+        .map(|((r, c), w)| heights[r * LAND_GRID + c] * w)
+        .sum();
     // Central differences over one vertex spacing, one-sided at the cell's
     // edges.
     let (c0, c1) = ((col - 0.5).max(0.0), (col + 0.5).min(max));
@@ -239,15 +241,24 @@ pub fn water_ok(d: &GrassData, z: f32, water: Option<f32>) -> bool {
 
 /// Weight of each texture of a quadrant at the alpha grid point
 /// `(col, row)` (fractional): index 0 the base, then the layers in order.
-/// They add up as the landscape is drawn (`sky_render::terrain`): a layer
-/// weighs its opacity, the base what they leave of 1.
+/// As the landscape is drawn (`sky_render::terrain`): at a vertex a layer
+/// weighs its opacity and the base what they leave of 1, and between them the
+/// weights go straight over the triangle.
 fn texture_weights(layers: &[TextureLayer], col: f32, row: f32, out: &mut Vec<f32>) {
     out.clear();
-    out.push(1.0);
-    for l in layers {
-        let a = bilinear(&l.opacity, QUAD_GRID, col, row).clamp(0.0, 1.0);
-        out[0] = (out[0] - a).max(0.0);
-        out.push(a);
+    out.resize(layers.len() + 1, 0.0);
+    let max = (QUAD_GRID - 1) as f32;
+    for ((r, c), w) in triangle(QUAD_GRID, col.clamp(0.0, max), row.clamp(0.0, max)) {
+        let mut base = 1.0;
+        for (l, sum) in layers.iter().zip(&mut out[1..]) {
+            let a = l
+                .opacity
+                .get(r * QUAD_GRID + c)
+                .map_or(0.0, |a| a.clamp(0.0, 1.0));
+            base -= a;
+            *sum += a * w;
+        }
+        out[0] += base.max(0.0) * w;
     }
 }
 
