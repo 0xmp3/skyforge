@@ -1,17 +1,15 @@
-// Landscape grass. The `PointLight`/`Frame` declarations, `apply_fog` and
-// `ambient_light` are taken from shader.wgsl at build time (see
-// `grass_shader_source`).
+// Landscape grass. The `PointLight`/`Frame` declarations and `apply_fog` are
+// taken from shader.wgsl at build time (see `grass_shader_source`).
 //
 // One draw per grass model and cell, instanced: an instance is a root
 // position, a yaw about its up axis (the ground normal for grass that fits
 // the slope), a scale, a tint and a sway phase. Instances fade out with
 // distance by shrinking into the ground and by a rising alpha threshold.
 //
-// A blade takes the ambient light its model's normals ask for (sideways and
-// down in the vanilla field grass, so the dim light from below, but up in most
-// forest and rock grass) and, whatever way
-// it faces, `GRASS_SUN` of the sunlight on the ground. Both faces are lit
-// alike. Measured on photographs of the original (docs/rendering.md).
+// Every blade takes the same light, whatever way it faces: `GRASS_AMBIENT`
+// times the mean of the ambient light from the six sides and `GRASS_SUN` of
+// the sunlight on the ground, together at most 1 in each colour. Measured on
+// photographs of the original (docs/rendering.md).
 //
 // UNVERIFIED against the original: the sway (shape, amplitude, how the
 // wave period maps to a speed) and the fade look.
@@ -33,12 +31,12 @@ struct GrassFrame {
 
 // Sway of the tips in a light breeze, as a share of the model height.
 const GRASS_SWAY: f32 = 0.06;
-// The share of the sunlight on the ground that a blade takes; in grass.rs.
-const GRASS_SUN: f32 = 0.3;
+// The shares of the light that a blade takes; in grass.rs.
+const GRASS_SUN: f32 = 0.2;
+const GRASS_AMBIENT: f32 = 1.2;
 
 struct GrassIn {
     @location(0) position: vec3<f32>,
-    @location(1) normal: vec3<f32>,
     @location(2) tangent: vec4<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) color: vec4<f32>,
@@ -55,7 +53,6 @@ struct GrassOut {
     @location(2) color: vec3<f32>,
     @location(3) up: vec3<f32>,
     @location(4) fade: f32,
-    @location(5) normal: vec3<f32>,
 };
 
 fn grass_srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -106,11 +103,20 @@ fn vs_grass(v: GrassIn) -> GrassOut {
     }
     o.color = rgb;
     o.up = up;
-    // By the inverse of the scale (without the fade), as normals go.
-    let m = v.normal / max(v.scale_wave.xxy, vec3<f32>(1e-3));
-    o.normal = side * (c * m.x - s * m.y) + fwd * (s * m.x + c * m.y) + up * m.z;
     o.fade = fade;
     return o;
+}
+
+// The ambient light from all sides alike.
+fn mean_ambient() -> vec3<f32> {
+    if frame.counts.z == 0u {
+        return frame.ambient.rgb;
+    }
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < 6; i++) {
+        sum += frame.ambient_cube[i].rgb;
+    }
+    return sum / 6.0;
 }
 
 @fragment
@@ -126,10 +132,11 @@ fn fs_grass(in: GrassOut) -> @location(0) vec4<f32> {
         discard;
     }
     let n = normalize(in.up);
-    // Where a triangle's normals cancel out, the ground's.
-    let own = select(n, normalize(in.normal), dot(in.normal, in.normal) > 1e-6);
-    var light = ambient_light(own);
-    light += frame.sun_color.rgb * max(dot(n, frame.to_sun.xyz), 0.0) * GRASS_SUN * sun_shadow(in.world, n);
+    let sun = max(dot(n, frame.to_sun.xyz), 0.0) * sun_shadow(in.world, n);
+    let light = min(
+        mean_ambient() * GRASS_AMBIENT + frame.sun_color.rgb * sun * GRASS_SUN,
+        vec3<f32>(1.0),
+    );
     let albedo = base.rgb * in.color;
-    return vec4<f32>(apply_fog(albedo * max(light, vec3<f32>(0.0)), in.world), 1.0);
+    return vec4<f32>(apply_fog(albedo * light, in.world), 1.0);
 }

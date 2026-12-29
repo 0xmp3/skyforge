@@ -114,18 +114,38 @@ every turn equally well: in this engine's own picture, turned any way round, it 
 only 2 of 23 plants, both outside the range (258 and 268 degrees clockwise) and both
 named right. TODO(unverified): the ends of the range, and that it holds for other grass.
 
-A blade is not lit like the ground it stands on. It takes the ambient light its
-model's normals ask for and 0.3 of the sunlight that falls on the ground, whatever
-way it faces. The vanilla models differ: the field grass's normals point sideways
-and down, those of 21 of the 31 models mostly up (forest, rock, reach and fall
-forest grass). Measured on the field grass of Riverwood only, on photographs of
-the original without volumetric light and ambient occlusion: at 7:30 in the shade
-the light on it is 0.43, 0.43, 0.40 there and 0.44, 0.47, 0.52 by the normals; with
-0.3 of the sun, and the weather's contrast drawn, its colour fits in clear weather
-at 14, 18 and 1 o'clock and under clouds at 11 (78, 88, 38 there at 14, 68, 86, 39
-here). TODO(unverified): why 0.3; grass whose normals point up; in rain ours is
-darker (36, 47, 25 against 49, 62, 36); the tundra's grass seen from above,
-photographed with ambient occlusion only, is about 1.7 times as bright here.
+A blade is not lit like the ground it stands on. It takes 1.2 times the mean of the
+ambient light from the six sides and 0.2 of the sunlight that falls on the ground,
+together at most 1 in each colour, whatever way it faces. Measured on field grass in 17
+photographs of one place in Riverwood, without mods, volumetric light and ambient
+occlusion: clear, cloudy, rain, fog and snow at 1, 11 and 18 o'clock, clear also at 14
+and 7:30 (left out: every rule is too dark in blue there). Five plants whose place, turn
+and size were found in the photographs give the texture under each pixel, and so the
+colour a rule would show. Error in steps of 255, with the light by the models' normals
+and 0.3 of the sun as it was before, and now:
+
+| | before | now |
+|---|---|---|
+| 11 and 14 o'clock | 10.3 | 4.7 |
+| 18 o'clock | 9.4 | 6.6 |
+| 1 o'clock | 9.1 | 10.2 |
+| all | 9.7 | 7.3 |
+
+- Each weather left out of the fit in turn: 7.3 as well.
+- The limit of 1 is what takes the green out of a clear noon: 2 too much instead of 11
+  (the best rule without a limit, 1.3 and 0.15, has 7). There, and under clouds at 11,
+  the original's light is 0.91 to 1.05 in every colour.
+- Another rule does as well over all and better at night: 0.6 of the ambient light from
+  above and 0.25 of the sun whatever its height has 5.7, 8.9 and 6.3 in the rows above
+  and 7.0 over all (a weather left out: 7.3 with the limit, 8.0 without). Taken is the
+  one that is better by day and in the evening, for at night the whole picture has an
+  offset, so what the grass's own light is there is not known. Look at both again when
+  the night's contrast is settled.
+- In 77 leaf planes the light does not go with the angle to the sun (slope 0.01).
+  Whether it goes with the ambient light of its side could not be told.
+
+TODO(unverified): why 1.2 and 0.2; night, where every rule is too bright (by 6 to 19);
+other grass than the field's.
 
 The record fields are documented; the placement rule, sway and fade are
 not, and are marked unverified in `sky_world::grass` (#122).
@@ -488,11 +508,12 @@ template's `DALC` hold six colours in the order X+, X-, Y+, Y-, Z+, Z-
 (xEdit's definitions). Each is named for the way its light travels: a face
 takes the colour opposite its normal, so `Z-` lights floors and the ground and
 `X-` lights faces turned to +X (east). The three that a normal faces are
-blended by its squared components. One function does this for everything,
-`ambient_light` in `shader.wgsl`: objects, actors, terrain, grass, distant
-LOD, water and precipitation. The water's body colour and the view under it
-take the upward face (`Lighting::ambient_up`). The world map is drawn in the
-default daylight, which has a flat ambient and no six colours.
+blended by its squared components. One function does this, `ambient_light` in
+`shader.wgsl`, for objects, actors, terrain, distant LOD, water and precipitation;
+grass takes the mean of the six ([Exterior worldspaces](#exterior-worldspaces)). The
+water's body colour and the view under it take the upward face
+(`Lighting::ambient_up`). The world map is drawn in the default daylight, which has a
+flat ambient and no six colours.
 
 - Z: the STEP wiki's "SkyrimSE:Weather Reference" says "Z- is the light that
   travels from top to bottom (sky to ground)".
