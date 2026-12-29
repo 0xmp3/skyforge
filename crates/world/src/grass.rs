@@ -13,9 +13,9 @@
 //!   [`GrassSettings::max_types_per_texture`] grasses (the original's
 //!   `iMaxGrassTypesPerTexure`, 2 by default). UNVERIFIED (which ones).
 //! * A candidate is kept with probability `density / 100` times the weight
-//!   of the grass's texture at the point (the layer opacities, each layer
-//!   covering the ones below; the landscape shader adds them up instead).
-//!   UNVERIFIED (the weight factor, and which of the two holds here).
+//!   of the grass's texture at the point, the share the landscape is drawn
+//!   with: a layer's opacity, and for the base what the layers leave of 1.
+//!   UNVERIFIED (the weight factor).
 //! * It moves by up to `position range` units on X and Y, gets a random
 //!   yaw, a scale of `1 ± height range` (all axes with "uniform scaling",
 //!   else Z only) and a brightness of `1 - u * color range`. UNVERIFIED
@@ -165,14 +165,41 @@ fn bilinear(grid: &[f32], n: usize, col: f32, row: f32) -> f32 {
     })
 }
 
-/// Height and unit normal of the landscape at cell-local `(x, y)`.
+/// The corners `(row, col)` of the drawn triangle at `(col, row)` of an `n`×`n`
+/// grid, and how much each one counts there: the squares are split from
+/// south-west to north-east and the other way in turn (`sky_render::terrain`).
+fn triangle(n: usize, col: f32, row: f32) -> [((usize, usize), f32); 3] {
+    let (c, r) = (
+        (col.floor() as usize).min(n - 2),
+        (row.floor() as usize).min(n - 2),
+    );
+    let (u, v) = (col - c as f32, row - r as f32);
+    let (sw, se, nw, ne) = ((r, c), (r, c + 1), (r + 1, c), (r + 1, c + 1));
+    if (r + c).is_multiple_of(2) {
+        if u >= v {
+            [(sw, 1.0 - u), (se, u - v), (ne, v)]
+        } else {
+            [(sw, 1.0 - v), (nw, v - u), (ne, u)]
+        }
+    } else if u + v <= 1.0 {
+        [(sw, 1.0 - u - v), (se, u), (nw, v)]
+    } else {
+        [(ne, u + v - 1.0), (nw, 1.0 - u), (se, 1.0 - v)]
+    }
+}
+
+/// Height and unit normal of the landscape at cell-local `(x, y)`: the height
+/// of the triangle that is drawn there, the normal smooth from one to the next.
 pub fn ground(heights: &[f32], x: f32, y: f32) -> (f32, [f32; 3]) {
     let max = (LAND_GRID - 1) as f32;
     let (col, row) = (
         (x / VERTEX_SPACING).clamp(0.0, max),
         (y / VERTEX_SPACING).clamp(0.0, max),
     );
-    let z = bilinear(heights, LAND_GRID, col, row);
+    let z = triangle(LAND_GRID, col, row)
+        .into_iter()
+        .map(|((r, c), w)| heights[r * LAND_GRID + c] * w)
+        .sum();
     // Central differences over one vertex spacing, one-sided at the cell's
     // edges.
     let (c0, c1) = ((col - 0.5).max(0.0), (col + 0.5).min(max));
@@ -213,17 +240,25 @@ pub fn water_ok(d: &GrassData, z: f32, water: Option<f32>) -> bool {
 }
 
 /// Weight of each texture of a quadrant at the alpha grid point
-/// `(col, row)` (fractional): index 0 the base, then the layers in order;
-/// later layers cover earlier ones by their opacity.
+/// `(col, row)` (fractional): index 0 the base, then the layers in order.
+/// As the landscape is drawn (`sky_render::terrain`): at a vertex a layer
+/// weighs its opacity and the base what they leave of 1, and between them the
+/// weights go straight over the triangle.
 fn texture_weights(layers: &[TextureLayer], col: f32, row: f32, out: &mut Vec<f32>) {
     out.clear();
-    out.push(1.0);
-    for l in layers {
-        let a = bilinear(&l.opacity, QUAD_GRID, col, row).clamp(0.0, 1.0);
-        for w in out.iter_mut() {
-            *w *= 1.0 - a;
+    out.resize(layers.len() + 1, 0.0);
+    let max = (QUAD_GRID - 1) as f32;
+    for ((r, c), w) in triangle(QUAD_GRID, col.clamp(0.0, max), row.clamp(0.0, max)) {
+        let mut base = 1.0;
+        for (l, sum) in layers.iter().zip(&mut out[1..]) {
+            let a = l
+                .opacity
+                .get(r * QUAD_GRID + c)
+                .map_or(0.0, |a| a.clamp(0.0, 1.0));
+            base -= a;
+            *sum += a * w;
         }
-        out.push(a);
+        out[0] += base.max(0.0) * w;
     }
 }
 

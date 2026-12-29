@@ -61,8 +61,7 @@ stables; correlation of the fine detail of open ground):
 - Footsteps sound of the texture with the most weight; of two at full strength, the
   upper one (TODO(unverified)).
 
-TODO(unverified): the grass still takes a texture's share with each layer covering
-the ones below, and its height from a smooth surface instead of the triangles.
+The grass takes a texture's share and its height by the same rules.
 
 A child worldspace that uses its parent's land data (`WRLD` `PNAM` bit 0)
 takes the parent's `LAND` for cells that have none of their own. A cell can
@@ -92,6 +91,14 @@ cell and model, culled per cell, fading out from `--grass-fade-distance`
 (`fGrassStartFadeDistance`). Blades sway with the weather's wind.
 `--no-grass` turns it off and `--grass-size` is `iMinGrassSize`. Worldspaces
 flagged "No Grass" (`WRLD` `DATA`, the walled cities) grow none.
+
+A point of the ground grows a texture's grass with the chance density times share.
+In the two places photographed the shares themselves make the tufts: there the data
+has single points at full strength, 128 units apart, with none around them. Tried against two photographs without mods
+(Riverwood's field, the tundra by Whiterun's stables), by where the picture differs
+from one without grass: with the share the correlation is 0.74 and 0.48, with its
+square 0.68 and 0.32, its fourth power 0.55 and 0.14, only above half 0.64 and none,
+half the density 0.68 and 0.42.
 
 A blade is not lit like the ground it stands on. It takes the ambient light its
 model's normals ask for and 0.3 of the sunlight that falls on the ground, whatever
