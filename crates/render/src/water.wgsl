@@ -18,6 +18,7 @@ struct Water {
     screen: vec4<f32>,
     distortion: vec4<f32>,
     depth: vec4<f32>,
+    to_disc: vec4<f32>,
     layers: array<vec4<f32>, 3>,
 };
 
@@ -330,8 +331,9 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
     let f = clamp(f0 + (1.0 - f0) * pow(1.0 - c, 5.0), 0.0, 1.0) * shore
         * at_depth(water.depth.x, depth);
 
-    // Sun specular on the ripples.
-    let to_sun = frame.to_sun.xyz;
+    // Sun specular on the ripples: the mirrored disc, which can stand lower
+    // than where the light comes from.
+    let to_sun = select(frame.to_sun.xyz, water.to_disc.xyz, water.to_disc.w > 0.5);
     let h = normalize(v + to_sun);
     let spec_power = max(water.sky_upper.w, 1.0);
     let sun_up = smoothstep(0.0, 0.15, to_sun.z);

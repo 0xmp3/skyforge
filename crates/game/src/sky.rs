@@ -243,6 +243,7 @@ pub fn sky_frame(s: &SkyState, climate: &Climate, game_seconds: f64) -> SkyFrame
                 ],
             })
             .collect(),
+        to_disc: Some(vec3(s.sun.to_sun)),
         sun: s.sun.up.then(|| SunFrame {
             to_sun: vec3(s.sun.to_sun),
             disc_color: vec3(s.sun_disc),
@@ -1076,6 +1077,21 @@ mod tests {
         assert!((l.ambient - Vec3::X).length() < 1e-5);
         let f = l.fog.unwrap();
         assert_eq!((f.near, f.far), (10.0, 100.0));
+    }
+
+    /// Near sunset the disc is low while the light keeps its height: the
+    /// scene is lit from the light, the water mirrors the disc.
+    #[test]
+    fn a_low_sun_lights_from_above_its_disc() {
+        let s = sky_state(&weather(), &Timing::default(), 18.0);
+        let l = lighting(&s, vec![]);
+        assert_eq!(-l.sun_direction, Vec3::from_array(s.sun.to_light));
+        assert!(-l.sun_direction.z > 0.5);
+        let f = sky_frame(&s, &climate(), 0.0);
+        let disc = f.to_disc.unwrap();
+        assert_eq!(disc, Vec3::from_array(s.sun.to_sun));
+        assert_eq!(f.sun.unwrap().to_sun, disc);
+        assert!(disc.z < 0.15);
     }
 
     #[test]

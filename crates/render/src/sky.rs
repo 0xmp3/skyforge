@@ -68,6 +68,9 @@ pub struct SkyFrame {
     pub water_multiplier: Vec3,
     pub clouds: Vec<CloudFrame>,
     pub sun: Option<SunFrame>,
+    /// Unit direction to the sun or, by night, the moon: what the water
+    /// mirrors. The light can come from higher up; none mirrors the light.
+    pub to_disc: Option<Vec3>,
 }
 
 impl Default for SkyFrame {
@@ -80,6 +83,7 @@ impl Default for SkyFrame {
             water_multiplier: Vec3::ONE,
             clouds: Vec::new(),
             sun: None,
+            to_disc: None,
         }
     }
 }

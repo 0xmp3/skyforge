@@ -302,6 +302,9 @@ pub struct WaterUniform {
     pub distortion: [f32; 4],
     /// Depth properties: reflections, refraction, normals, specular.
     pub depth: [f32; 4],
+    /// Unit direction to the sun or moon in the sky, w 1 when known (the
+    /// frame's light otherwise).
+    pub to_disc: [f32; 4],
     /// Per layer: xy scroll velocity, z scale, w amplitude.
     pub layers: [[f32; 4]; 3],
 }
@@ -315,6 +318,8 @@ pub struct SkyColors {
     /// The weather's water multiplier (`WTHR` `NAM0` slot 14) at the
     /// current hour; white when the weather has none.
     pub water_multiplier: Vec3,
+    /// See `SkyFrame::to_disc`.
+    pub to_disc: Option<Vec3>,
 }
 
 /// The water's colours after the weather: shallow, deep and reflection.
@@ -409,6 +414,7 @@ impl WaterStyle {
             upper: tinted.reflection,
             lower: tinted.reflection,
             water_multiplier: Vec3::ONE,
+            to_disc: None,
         });
         let layer = |l: &WaterLayer| [l.velocity.x, l.velocity.y, l.scale, l.amplitude];
         let d = &self.depth;
@@ -431,6 +437,7 @@ impl WaterStyle {
                 0.0,
             ],
             depth: [d.reflections, d.refraction, d.normals, d.specular],
+            to_disc: s.to_disc.map_or([0.0; 4], |d| d.extend(1.0).to_array()),
             layers: [
                 layer(&self.layers[0]),
                 layer(&self.layers[1]),
@@ -504,7 +511,7 @@ mod tests {
 
     #[test]
     fn uniform_size_is_a_multiple_of_16() {
-        assert_eq!(size_of::<WaterUniform>(), 64 + 10 * 16 + 3 * 16);
+        assert_eq!(size_of::<WaterUniform>(), 64 + 11 * 16 + 3 * 16);
         assert_eq!(size_of::<WaterUniform>() % 16, 0);
     }
 
@@ -533,6 +540,7 @@ mod tests {
             upper: Vec3::splat(0.4),
             lower: Vec3::splat(0.6),
             water_multiplier: Vec3::ONE,
+            to_disc: Some(Vec3::NEG_X),
         }
     }
 
@@ -571,8 +579,9 @@ mod tests {
         assert_eq!(u.distortion[0], 0.42);
         assert!((u.distortion[1] - 40.0 * REFRACTION_SCALE).abs() < 1e-9);
         assert_eq!(u.depth, [0.3, 0.95, 0.1, 0.9]);
+        assert_eq!(u.to_disc, [-1.0, 0.0, 0.0, 1.0]);
         let none = st.uniform(ShadingSpace::Gamma, Mat4::IDENTITY, None, 0.0, (1, 1));
-        assert_eq!(none.sky_lower[3], 0.0);
+        assert_eq!((none.sky_lower[3], none.to_disc[3]), (0.0, 0.0));
         assert_eq!(none.sky_horizon[..3], none.reflection[..3]);
     }
 

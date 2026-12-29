@@ -16,7 +16,7 @@
 //! * Fog distances and power blend by `1 - night weight` (day) and
 //!   `night weight`. UNVERIFIED.
 //! * The sun's path is measured on the original (photographs of the sky at
-//!   ten hours and of a shadow at sixteen, Tamriel's climate): see
+//!   nine hours and of a shadow at sixteen, Tamriel's climate): see
 //!   [`Timing::sun`]. UNVERIFIED for other climates, whose sunrise and
 //!   sunset are taken to lie in their windows as Tamriel's do.
 //! * Stars: the authored `Stars` colour scaled by the night weight (several
@@ -188,8 +188,8 @@ impl Timing {
         let h = wrap_hour(hour);
         let rise = (self.sunrise_begin + self.sunrise_end) / 2.0 - SUN_BEYOND_MIDDLE;
         let set = (self.sunset_begin + self.sunset_end) / 2.0 + SUN_BEYOND_MIDDLE;
-        // A climate without a day or a night (a hostile record) must not
-        // divide by zero.
+        // A hostile record can set before it rises: its day is then short,
+        // and its night short when the day would take more than all hours.
         let day = (set - rise).clamp(0.1, DAY_HOURS - 0.1);
         let since_rise = (h - rise).rem_euclid(DAY_HOURS);
         let up = since_rise < day;
@@ -787,6 +787,12 @@ mod tests {
                 assert!(s.to_sun.iter().chain(&s.to_light).all(|x| x.is_finite()));
             }
         }
+        // Set before rise (4:15 and 19:45): a day of six minutes.
+        let t = all(20.0, 20.0, 4.0, 4.0);
+        assert!(t.sun(19.8).up && !t.sun(19.9).up && !t.sun(4.0).up);
+        // More than a whole day: six minutes of night before sunrise.
+        let t = all(0.25, 0.25, 42.0, 42.0);
+        assert!(!t.sun(23.95).up && t.sun(23.85).up && t.sun(0.0).up);
     }
 
     fn layer(i: u8) -> CloudLayer {

@@ -301,6 +301,7 @@ impl Renderer {
             upper: f.upper,
             lower: f.lower,
             water_multiplier: f.water_multiplier,
+            to_disc: f.to_disc,
         })
     }
 

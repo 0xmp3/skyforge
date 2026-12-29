@@ -325,7 +325,8 @@ default daylight, which has a flat ambient and no six colours.
   and the data agrees. Measured by luminance on the `WTHR` records of the five
   shipped masters (overrides counted), over the 81 flagged pleasant in `DATA`:
   - `Y+` (travelling north, so from the south) is brighter than `Y-` on the day's
-    average in 74, darker in 6: the sun is to the south.
+    average in 74, darker in 6: the weathers were coloured for a sun in the
+    south, though its measured path keeps a little north (below).
   - `X-` (travelling west, so from the east) exceeds `X+` by more at sunrise
     than at sunset in 63, by less in 11: the sun rises in the east (+X) and
     sets in the west. The difference is small, 3.5 of 255 at sunrise and -2.5
@@ -386,7 +387,8 @@ size.
 The sun's path is measured on the original. It stands a little north, rises
 at 7:30 and sets at 18:30. The light follows it but never comes from lower
 than about 36 degrees, and at night it goes back from west to east as the
-moonlight, so it never jumps (`Timing::sun`).
+moonlight, so it never jumps (`Timing::sun`). The water's glint mirrors the
+disc, not the light. UNVERIFIED (not compared with the original).
 
 The state machine is `sky_world::weather_state`. The transition speed, the
 blend, when the weather changes and the look of the particles are unverified
