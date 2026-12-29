@@ -61,7 +61,8 @@ stables; correlation of the fine detail of open ground):
 - Footsteps sound of the texture with the most weight; of two at full strength, the
   upper one (TODO(unverified)).
 
-The grass takes a texture's share and its height by the same rules.
+The grass stands on the same triangles, but takes the textures' shares its own way
+(below).
 
 A child worldspace that uses its parent's land data (`WRLD` `PNAM` bit 0)
 takes the parent's `LAND` for cells that have none of their own. A cell can
@@ -92,13 +93,33 @@ cell and model, culled per cell, fading out from `--grass-fade-distance`
 `--no-grass` turns it off and `--grass-size` is `iMinGrassSize`. Worldspaces
 flagged "No Grass" (`WRLD` `DATA`, the walled cities) grow none.
 
-A point of the ground grows a texture's grass with the chance density times share.
-In the two places photographed the shares themselves make the tufts: there the data
-has single points at full strength, 128 units apart, with none around them. Tried against two photographs without mods
-(Riverwood's field, the tundra by Whiterun's stables), by where the picture differs
-from one without grass: with the share the correlation is 0.74 and 0.48, with its
-square 0.68 and 0.32, its fourth power 0.55 and 0.14, only above half 0.64 and none,
-half the density 0.68 and 0.42.
+**How much grows, and where**, is read off the original's own grass files. With
+`bGenerateGrassDataFiles=1` in `Skyrim.ini` `[Grass]` and an empty folder `Data/Grass`
+the original, without mods, writes one `.gid` per cell: for each grass and quadrant the
+model, a box around its plants and their number (the plants themselves are not in it).
+51 cells around Riverwood, Whiterun's stables and between, 128,690 plants of 14 kinds:
+
+- Each grass has candidates of its own. A tile of 256 units gets as many whole steps a
+  side as the `position range` fits into it: 8 for 30 and 32, 7 for 36, 6 for 40 to 42, 5
+  for 50. `iMinGrassSize` is taken as the least spacing (TODO(unverified)).
+- A candidate counts if the *nearest* point of the 128-unit grid has any share of the
+  texture, and then stays with the chance `density`. So grass stands in blocks around
+  the painted points and stops at their edge. Above a share of 0.1 its size makes no
+  difference (0.99 of the full number, give or take 0.03, above 0.3). TODO(unverified):
+  below that, an eighth of the plants, the files leave open whether fewer grow. Shares
+  below 0.001 are left over from rounding and grow nothing here.
+- A grass on two textures of a quadrant grows once for each.
+- All three grasses of the longest vanilla lists grow, not two.
+
+By this rule, with the cells' water, 129,558 plants grow here, 1.01 times the original's,
+and each of the thirteen kinds with more than 200 plants comes to 0.97 to 1.08 of its
+number; the rule before (a candidate every 20 units, thinned by the share) gave 2.20
+times as many. The groups of 40 plants and more miss by 1.5 times what chance makes.
+Tried on the same counts and worse: the share as a chance, shares between the points, a
+tile of 128, 512 or 2048 units, the largest or the uppermost texture alone.
+
+TODO(unverified): the boxes reach over the sides of a quadrant by up to the position
+range, so the original's plants cross a cell's border; ours are dropped there (under 1%).
 
 A plant is turned by up to half a circle clockwise, not any way round. The original
 puts the same plants in the same places every time, so the model was laid over
@@ -423,7 +444,8 @@ Riverwood's grass keeps 0.82 there and 0.83 here at 11:00. Cost on an RX 9070 XT
 
 TODO(unverified): the very brightest surfaces, where the original's is weaker; the
 narrowest corners, where it is stronger (a wall behind a chair 0.68 there, 0.88
-here). Ground under grass is darker here, since grass grows more evenly.
+here). Ground under grass was darker here while grass grew too thick and too evenly;
+not measured again since.
 
 ## The lamps' shadows
 

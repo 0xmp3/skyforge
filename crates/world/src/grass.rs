@@ -6,16 +6,16 @@
 //! placement rule itself is not documented; this module's reconstruction,
 //! with its unverified parts marked UNVERIFIED:
 //!
-//! * Candidates lie on a square grid of [`GrassSettings::spacing`] units
-//!   (the original's `iMinGrassSize`, 20 by default), one candidate per
-//!   point and grass type. UNVERIFIED (grid shape).
-//! * A texture scatters only its first
-//!   [`GrassSettings::max_types_per_texture`] grasses (the original's
-//!   `iMaxGrassTypesPerTexure`, 2 by default). UNVERIFIED (which ones).
-//! * A candidate is kept with probability `density / 100` times the weight
-//!   of the grass's texture at the point, the share the landscape is drawn
-//!   with: a layer's opacity, and for the base what the layers leave of 1.
-//!   UNVERIFIED (the weight factor).
+//! * Each grass has candidates of its own: a tile of [`TILE`] units gets as many
+//!   whole steps a side as its `position range` fits into it, at least
+//!   [`GrassSettings::spacing`] (the original's `iMinGrassSize`). Measured.
+//! * A texture scatters its first [`GrassSettings::max_types_per_texture`]
+//!   grasses (the original's `iMaxGrassTypesPerTexure`). All three of the
+//!   longest vanilla lists grow: measured.
+//! * A candidate counts where the nearest point of the land's 128-unit grid has
+//!   any share of the grass's texture, and is kept with probability
+//!   `density / 100`, however large the share is. Measured (docs/rendering.md);
+//!   UNVERIFIED for shares below a tenth.
 //! * It moves by up to `position range` units on X and Y, gets a random
 //!   turn of up to half a circle clockwise (measured, see `yaw`), a scale
 //!   of `1 ± height range` (all axes with "uniform scaling", else Z only)
@@ -52,14 +52,22 @@ pub const DEFAULT_GRASS_START_FADE: f32 = 7000.0;
 /// `fGrassFadeRange`. UNVERIFIED default.
 pub const DEFAULT_GRASS_FADE_RANGE: f32 = 1000.0;
 
-/// The original's `iMaxGrassTypesPerTexure` default (`Skyrim.ini`
-/// `[Grass]`).
-pub const DEFAULT_MAX_GRASS_TYPES: usize = 2;
+/// How many grasses of a texture grow (`iMaxGrassTypesPerTexure`, `Skyrim.ini`
+/// `[Grass]`): three do in the original with its default settings, the longest
+/// list there is in vanilla. TODO(unverified): where its limit is.
+pub const DEFAULT_MAX_GRASS_TYPES: usize = 3;
+
+/// The side of the squares into which a grass's candidates are fitted.
+const TILE: f32 = 256.0;
+
+/// A texture's share below this is a rounding error of the land's data, and
+/// grows nothing: Tamriel has some 1,500 such points.
+const LEAST_SHARE: f32 = 0.001;
 
 /// Placement settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GrassSettings {
-    /// Grid spacing of the candidates (`iMinGrassSize`).
+    /// The least spacing of the candidates (`iMinGrassSize`).
     pub spacing: f32,
     /// Grasses one texture scatters (`iMaxGrassTypesPerTexure`).
     pub max_types_per_texture: usize,
@@ -248,26 +256,19 @@ pub fn water_ok(d: &GrassData, z: f32, water: Option<f32>) -> bool {
     }
 }
 
-/// Weight of each texture of a quadrant at the alpha grid point
-/// `(col, row)` (fractional): index 0 the base, then the layers in order.
-/// As the landscape is drawn (`sky_render::terrain`): at a vertex a layer
-/// weighs its opacity and the base what they leave of 1, and between them the
-/// weights go straight over the triangle.
-fn texture_weights(layers: &[TextureLayer], col: f32, row: f32, out: &mut Vec<f32>) {
-    out.clear();
-    out.resize(layers.len() + 1, 0.0);
-    let max = (QUAD_GRID - 1) as f32;
-    for ((r, c), w) in triangle(QUAD_GRID, col.clamp(0.0, max), row.clamp(0.0, max)) {
-        let mut base = 1.0;
-        for (l, sum) in layers.iter().zip(&mut out[1..]) {
-            let a = l
-                .opacity
-                .get(r * QUAD_GRID + c)
-                .map_or(0.0, |a| a.clamp(0.0, 1.0));
-            base -= a;
-            *sum += a * w;
-        }
-        out[0] += base.max(0.0) * w;
+/// Steps of a grass's candidates along a [`TILE`].
+fn steps(position_range: f32, least: f32) -> usize {
+    (TILE / position_range.max(least)).floor().max(1.0) as usize
+}
+
+/// Whether the texture `tex` of a quadrant (0 the base, then the layers in
+/// order) has a share at the point `(col, row)` of the alpha grid. The base has
+/// what the layers leave of 1.
+fn grows(layers: &[TextureLayer], tex: usize, col: usize, row: usize) -> bool {
+    let share = |l: &TextureLayer| l.opacity.get(row * QUAD_GRID + col).copied().unwrap_or(0.0);
+    match tex.checked_sub(1) {
+        Some(i) => layers.get(i).is_some_and(|l| share(l) > LEAST_SHARE),
+        None => layers.iter().map(share).sum::<f32>() < 1.0 - LEAST_SHARE,
     }
 }
 
@@ -335,35 +336,30 @@ pub fn place_grass(
         .as_deref()
         .filter(|c| c.len() >= LAND_GRID * LAND_GRID);
     let origin = [grid.0 as f32 * CELL_SIZE, grid.1 as f32 * CELL_SIZE];
-    let n = (CELL_SIZE / settings.spacing).floor().max(1.0) as usize;
-    let step = CELL_SIZE / n as f32;
-    let mut weights = Vec::new();
     let half = CELL_SIZE / 2.0;
-    for row in 0..n {
-        for col in 0..n {
-            let (x, y) = ((col as f32 + 0.5) * step, (row as f32 + 0.5) * step);
-            let q = usize::from(y >= half) * 2 + usize::from(x >= half);
-            let quad = &land.quadrants[q];
-            if quad.hidden {
-                continue;
-            }
-            let (qx, qy) = (
-                (x - if x >= half { half } else { 0.0 }) / VERTEX_SPACING,
-                (y - if y >= half { half } else { 0.0 }) / VERTEX_SPACING,
-            );
-            texture_weights(&quad.layers, qx, qy, &mut weights);
-            for (tex, (texture, types)) in quads[q].iter().enumerate() {
-                let weight = weights[tex];
-                if weight <= 0.0 {
-                    continue;
-                }
-                for &t in types {
-                    let g = &out.types[usize::from(t)];
-                    let d = g.data;
-                    let mut r = Draws::new(grid, (col, row), *texture, keys[usize::from(t)]);
-                    if r.unit() >= f32::from(d.density) / 100.0 * weight {
+    for (q, (quad, textures)) in land.quadrants.iter().zip(&quads).enumerate() {
+        if quad.hidden {
+            continue;
+        }
+        let corner = [(q % 2) as f32 * half, (q / 2) as f32 * half];
+        for (tex, (texture, types)) in textures.iter().enumerate() {
+            for &t in types {
+                let d = out.types[usize::from(t)].data;
+                let n = steps(d.position_range, settings.spacing);
+                let step = TILE / n as f32;
+                let side = (half / TILE) as usize * n;
+                for (row, col) in (0..side * side).map(|i| (i / side, i % side)) {
+                    let (qx, qy) = ((col as f32 + 0.5) * step, (row as f32 + 0.5) * step);
+                    let point = |v: f32| (v / VERTEX_SPACING).round() as usize;
+                    if !grows(&quad.layers, tex, point(qx), point(qy)) {
                         continue;
                     }
+                    let at = (q / 2 * side + row, q % 2 * side + col);
+                    let mut r = Draws::new(grid, (at.1, at.0), *texture, keys[usize::from(t)]);
+                    if r.unit() >= f32::from(d.density) / 100.0 {
+                        continue;
+                    }
+                    let (x, y) = (corner[0] + qx, corner[1] + qy);
                     let px = x + r.signed() * d.position_range;
                     let py = y + r.signed() * d.position_range;
                     // Jitter past the cell is dropped: clamping would pile

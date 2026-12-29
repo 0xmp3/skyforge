@@ -9,6 +9,9 @@ use crate::testutil::{gid, world_of};
 
 const TEX_A: GlobalFormId = GlobalFormId(0x10);
 const TEX_B: GlobalFormId = GlobalFormId(0x11);
+/// Candidates along a cell of a grass without a position range: 12 steps of at
+/// least 20 units in each of 16 tiles.
+const SIDE: usize = 192;
 
 fn tex(id: GlobalFormId) -> LandTexture {
     LandTexture {
@@ -72,7 +75,7 @@ fn place(land: &Landscape, water: Option<f32>, a: &[GrassType], b: &[GrassType])
 fn full_density_fills_the_grid_inside_the_cell() {
     let g = grass(100, data(100));
     let cell = place(&land(0.0), None, std::slice::from_ref(&g), &[]);
-    let n = (CELL_SIZE / DEFAULT_MIN_GRASS_SIZE).floor() as usize;
+    let n = SIDE;
     assert_eq!(cell.instances.len(), n * n);
     assert_eq!(cell.types, vec![g]);
     for i in &cell.instances {
@@ -93,13 +96,58 @@ fn hidden_quadrants_grow_no_grass() {
     let mut l = land(0.0);
     l.hide([false, true, true, false]);
     let cell = place(&l, None, std::slice::from_ref(&g), &[]);
-    let n = (CELL_SIZE / DEFAULT_MIN_GRASS_SIZE).floor() as usize;
+    let n = SIDE;
     assert_eq!(cell.instances.len(), n * n / 2);
     let (x0, y0) = (2.0 * CELL_SIZE, -3.0 * CELL_SIZE);
     for i in &cell.instances {
         let east = i.position[0] - x0 >= CELL_SIZE / 2.0;
         let north = i.position[1] - y0 >= CELL_SIZE / 2.0;
         assert_eq!(east, north, "{:?} is in a hidden quadrant", i.position);
+    }
+}
+
+/// Each quadrant's grass stands in it, in the middle of its steps.
+#[test]
+fn a_quadrants_grass_stands_in_it() {
+    let g = grass(100, data(100));
+    let (x0, y0) = (2.0 * CELL_SIZE, -3.0 * CELL_SIZE);
+    for only in 0..4 {
+        let mut l = land(0.0);
+        l.hide([0, 1, 2, 3].map(|q| q != only));
+        let cell = place(&l, None, std::slice::from_ref(&g), &[]);
+        assert_eq!(cell.instances.len(), SIDE * SIDE / 4);
+        let step = CELL_SIZE / SIDE as f32;
+        for i in &cell.instances {
+            let (x, y) = (i.position[0] - x0, i.position[1] - y0);
+            let q = usize::from(y >= CELL_SIZE / 2.0) * 2 + usize::from(x >= CELL_SIZE / 2.0);
+            assert_eq!(q, only, "{x} {y}");
+            for v in [x, y] {
+                assert!(
+                    (v / step).fract() - 0.5 < 0.01 && (v / step).fract() > 0.49,
+                    "{v}"
+                );
+            }
+        }
+    }
+}
+
+/// The four quadrants are not the same pattern four times.
+#[test]
+fn quadrants_draw_apart() {
+    let cell = place(&land(0.0), None, &[grass(100, data(50))], &[]);
+    let half = CELL_SIZE / 2.0;
+    let mut spots = [(); 4].map(|()| std::collections::HashSet::new());
+    for i in &cell.instances {
+        let (x, y) = (
+            i.position[0] - 2.0 * CELL_SIZE,
+            i.position[1] + 3.0 * CELL_SIZE,
+        );
+        let q = usize::from(y >= half) * 2 + usize::from(x >= half);
+        spots[q].insert(((x % half) as i32, (y % half) as i32));
+    }
+    for (a, b) in [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)] {
+        let same = spots[a].intersection(&spots[b]).count() as f32 / spots[a].len() as f32;
+        assert!((same - 0.5).abs() < 0.05, "{a} {b}: {same}");
     }
 }
 
@@ -129,7 +177,7 @@ fn placement_is_deterministic_and_differs_between_cells() {
 
 #[test]
 fn density_is_the_share_of_candidates_kept() {
-    let n = (CELL_SIZE / DEFAULT_MIN_GRASS_SIZE).floor().powi(2);
+    let n = (SIDE * SIDE) as f32;
     for density in [10u8, 50, 79] {
         let cell = place(&land(0.0), None, &[grass(100, data(density))], &[]);
         let share = cell.instances.len() as f32 / n;
@@ -285,7 +333,8 @@ fn vertex_colours_tint_the_grass() {
 fn a_texture_scatters_only_its_first_grasses() {
     let g: Vec<GrassType> = (1u64..=4).map(|i| grass(i, data(100))).collect();
     let cell = place(&land(0.0), None, &g, &[]);
-    assert_eq!(cell.types.len(), DEFAULT_MAX_GRASS_TYPES);
+    // Three grow in the original with its default settings.
+    assert_eq!(cell.types.len(), 3);
     assert_eq!(cell.types[1].id.0, 2);
 }
 
@@ -378,15 +427,15 @@ fn two_textures_scattering_one_grass_draw_apart() {
             opacity: vec![0.5; QUAD_GRID * QUAD_GRID],
         });
     }
-    let g = [grass(100, data(100))];
+    let mut d = data(100);
+    d.position_range = 10.0;
+    let g = [grass(100, d)];
     let cell = place(&l, None, &g, &g);
-    // Each texture keeps half of its candidates, independently: about a
-    // whole grid in all, not the half one shared draw would give.
-    let n = (CELL_SIZE / DEFAULT_MIN_GRASS_SIZE).floor() as usize;
-    let total = (n * n) as f32;
-    let share = cell.instances.len() as f32 / total;
-    assert!((share - 1.0).abs() < 0.05, "{share}");
-    // And a point both keep holds two different instances.
+    // Each texture keeps all of its candidates, a half share being a share.
+    let n = SIDE;
+    let left = 2 * n * n - cell.instances.len();
+    assert!(left < n * 2, "{left} left the cell");
+    // And every point holds two different instances.
     let mut seen = std::collections::HashSet::new();
     for i in &cell.instances {
         let key = (i.position.map(f32::to_bits), i.yaw.to_bits());
@@ -399,7 +448,8 @@ fn jitter_past_the_cell_is_dropped_not_piled_on_the_border() {
     let mut d = data(100);
     d.position_range = 64.0;
     let cell = place(&land(0.0), None, &[grass(100, d)], &[]);
-    let n = (CELL_SIZE / DEFAULT_MIN_GRASS_SIZE).floor() as usize;
+    // 4 steps in each of 16 tiles.
+    let n = 64;
     assert!(cell.instances.len() < n * n, "some left the cell");
     assert!(cell.instances.len() > n * n * 9 / 10);
     let (x0, y0) = (2.0 * CELL_SIZE, -3.0 * CELL_SIZE);
@@ -462,62 +512,68 @@ fn a_worldspace_can_say_no_grass() {
     assert!(!world.worldspace_no_grass(gid(0x999)), "no such record");
 }
 
-/// Shares add up as the ground is drawn: a layer keeps its own under another
-/// one, and the base gets what they leave of 1.
+/// Measured on the original's own grass files: a tile of 256 units gets as many
+/// whole steps as the position range fits into it.
 #[test]
-fn layers_do_not_take_each_others_grass() {
-    let layer = |n: u16, a: f32| TextureLayer {
-        texture: tex(GlobalFormId::new(0, u32::from(n))),
-        layer: n,
-        opacity: vec![a; QUAD_GRID * QUAD_GRID],
-    };
-    let shares = |a: f32, b: f32| {
-        let mut out = Vec::new();
-        texture_weights(&[layer(1, a), layer(2, b)], 3.5, 7.25, &mut out);
-        out
-    };
-    assert_eq!(shares(1.0, 1.0), [0.0, 1.0, 1.0]);
-    assert_eq!(shares(0.5, 0.25), [0.25, 0.5, 0.25]);
-    assert_eq!(shares(0.75, 0.75), [0.0, 0.75, 0.75]);
+fn the_position_range_sets_the_spacing() {
+    let ranges = [30.0, 32.0, 36.0, 40.0, 42.0, 50.0, 55.0, 300.0];
+    let got = ranges.map(|r| steps(r, DEFAULT_MIN_GRASS_SIZE));
+    assert_eq!(got, [8, 8, 7, 6, 6, 5, 4, 1]);
+    // Never closer than the least spacing.
+    assert_eq!(steps(5.0, 20.0), 12);
+    assert_eq!(steps(30.0, 64.0), 4);
+    for (range, side) in [(30.0, 128), (50.0, 80)] {
+        let mut d = data(50);
+        d.position_range = range;
+        let cell = place(&land(0.0), None, &[grass(100, d)], &[]);
+        let want = (side * side) as f32 / 2.0;
+        let off = cell.instances.len() as f32 / want - 1.0;
+        assert!(off.abs() < 0.05, "{range}: {off}");
+    }
 }
 
-/// Between the points the shares go over the drawn triangles, the base's too.
+/// Any share at the nearest point of the land's grid is enough, for as much
+/// grass as a full one; there is nothing in between.
 #[test]
-fn shares_go_straight_over_the_drawn_triangles() {
-    let layer = |points: &[(usize, usize)]| {
+fn a_point_with_any_share_grows_all_its_grass() {
+    let count = |share: f32| {
+        let mut l = land(0.0);
         let mut opacity = vec![0.0; QUAD_GRID * QUAD_GRID];
-        for (r, c) in points {
-            opacity[r * QUAD_GRID + c] = 1.0;
-        }
-        TextureLayer {
+        opacity[4 * QUAD_GRID + 6] = share;
+        l.quadrants[3].layers.push(TextureLayer {
             texture: tex(TEX_B),
             layer: 0,
             opacity,
+        });
+        let cell = place(&l, None, &[], &[grass(200, data(100))]);
+        // A square of 128 units around the point.
+        for i in &cell.instances {
+            let x = i.position[0] - 2.5 * CELL_SIZE - 6.0 * VERTEX_SPACING;
+            let y = i.position[1] + 2.5 * CELL_SIZE - 4.0 * VERTEX_SPACING;
+            assert!(x.abs().max(y.abs()) <= VERTEX_SPACING / 2.0, "{x} {y}");
         }
+        cell.instances.len()
     };
-    let at = |layers: &[TextureLayer], col: f32, row: f32| {
-        let mut out = Vec::new();
-        texture_weights(layers, col, row, &mut out);
-        out
+    assert_eq!([1.0, 0.5, 0.01].map(count), [36; 3]);
+    // What is left over from rounding is no share.
+    assert_eq!([0.000_5, 0.0].map(count), [0; 2]);
+}
+
+/// The base grows wherever the layers leave it anything, but not for a
+/// rounding error; the layers do not take each other's grass.
+#[test]
+fn layers_do_not_take_each_others_grass() {
+    let layer = |a: f32| TextureLayer {
+        texture: tex(TEX_B),
+        layer: 0,
+        opacity: vec![a; QUAD_GRID * QUAD_GRID],
     };
-    // Two full layers at one point leave the base nothing there, half of it
-    // halfway to the next.
-    let two = [layer(&[(4, 4)]), layer(&[(4, 4)])];
-    assert_eq!(at(&two, 4.0, 4.0), [0.0, 1.0, 1.0]);
-    assert_eq!(at(&two, 4.5, 4.0), [0.5, 0.5, 0.5]);
-    // In the middle of the squares beside a full point: half of it where the
-    // diagonal goes through the point, else nothing.
-    for (r, c) in [(4, 4), (5, 5), (4, 5), (5, 4)] {
-        let one = [layer(&[(r, c)])];
-        let on = if (r + c) % 2 == 0 { 0.5 } else { 0.0 };
-        for (dc, dr) in [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] {
-            let got = at(&one, c as f32 + dc, r as f32 + dr);
-            assert_eq!(got, [1.0 - on, on], "{r} {c} {dc} {dr}");
-        }
-    }
-    // The last point of the quadrant.
-    let corner = [layer(&[(16, 16)])];
-    assert_eq!(at(&corner, 16.0, 16.0), [0.0, 1.0]);
+    let all = |a: f32, b: f32| [0, 1, 2].map(|t| grows(&[layer(a), layer(b)], t, 16, 16));
+    assert_eq!(all(1.0, 1.0), [false, true, true]);
+    assert_eq!(all(0.5, 0.25), [true, true, true]);
+    assert_eq!(all(0.75, 0.25), [false, true, true]);
+    assert_eq!(all(0.6, 0.399_99), [false, true, true]);
+    assert_eq!(all(0.0, 0.0), [true, false, false]);
 }
 
 /// Grass stands on the triangles that are drawn, whose diagonals alternate.
