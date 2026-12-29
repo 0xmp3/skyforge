@@ -1,6 +1,6 @@
-//! GPU side of the sun's shadows ([`crate::shadow`]): the depth maps, the
-//! pipelines that draw into them, and what the shaders look them up with.
-//! A child of `gpu`.
+//! GPU side of the sun's and the lamps' shadows ([`crate::shadow`]): the
+//! depth maps, the pipelines that draw into them, and what the shaders look
+//! them up with. A child of `gpu`.
 //!
 //! The maps are bound with the frame uniform, one texture more than the 16
 //! a stage may have by default (the landscape binds as many itself). On a
@@ -16,7 +16,7 @@ use crate::batch::{FramePlan, InstanceRaw, SkinnedInstanceRaw};
 use crate::lights::FrameUniform;
 use crate::material::{Material, Shading};
 use crate::mesh::Vertex;
-use crate::shadow::{MAX_CASCADES, ShadowUniform};
+use crate::shadow::{MAX_MAPS, ShadowUniform};
 use crate::skin::SkinVertex;
 
 /// Textures a stage needs: the landscape's 16 and the maps.
@@ -25,8 +25,8 @@ pub(super) const TEXTURES_NEEDED: u32 = 17;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// Stands in for the lookup where there are no maps.
-const NO_SHADOWS: &str =
-    "fn sun_shadow(world: vec3<f32>, n: vec3<f32>) -> f32 {\n    return 1.0;\n}\n";
+const NO_SHADOWS: &str = "fn sun_shadow(world: vec3<f32>, n: vec3<f32>) -> f32 {\n    return 1.0;\n}\n\
+     fn lamp_shadow(lamp: vec3<f32>, world: vec3<f32>, n: vec3<f32>) -> f32 {\n    return 1.0;\n}\n";
 
 /// The lookup as `shader.wgsl` has it, with its bindings.
 fn lookup() -> &'static str {
@@ -202,7 +202,7 @@ impl ShadowPass {
             label: Some("shadow map view"),
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
-        let views = (0..MAX_CASCADES)
+        let views = (0..MAX_MAPS)
             .map(|_| {
                 let b = buffer("shadow map view", size_of::<FrameUniform>());
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -302,8 +302,13 @@ impl ShadowPass {
             return false;
         }
         let shadows = &plan.shadows;
-        let layers = shadows.maps.len().min(MAX_CASCADES);
-        let size = (shadows.settings.texels()).min(device.limits().max_texture_dimension_2d);
+        let layers = shadows.maps.len().min(MAX_MAPS);
+        let texels = if shadows.lamps.is_empty() {
+            shadows.settings.texels()
+        } else {
+            shadows.settings.lamp_texels()
+        };
+        let size = texels.min(device.limits().max_texture_dimension_2d);
         let anew = layers > 0 && (self.maps.size, self.maps.layers.len()) != (size, layers);
         if anew {
             self.maps = Maps::new(device, size, layers as u32);
@@ -461,6 +466,7 @@ mod tests {
                 super::super::lod_pass::lod_source(supported),
             ] {
                 assert_eq!(src.matches("fn sun_shadow(").count(), 1);
+                assert_eq!(src.matches("fn lamp_shadow(").count(), 1);
                 assert_eq!(src.contains("t_sun_depth"), supported);
                 let module = naga::front::wgsl::parse_str(&src).expect("parse");
                 naga::valid::Validator::new(
@@ -484,7 +490,10 @@ mod tests {
             .find(|(_, t)| t.name.as_deref() == Some("SunShadow"))
             .map(|(h, _)| layouter[h].size as usize);
         assert_eq!(size, Some(size_of::<ShadowUniform>()));
-        assert!(SHADER.contains(&format!("const MAX_CASCADES: u32 = {MAX_CASCADES}u;")));
+        let cascades = crate::shadow::MAX_CASCADES;
+        assert!(SHADER.contains(&format!("const MAX_CASCADES: u32 = {cascades}u;")));
+        let lamps = crate::shadow::MAX_LAMPS;
+        assert!(SHADER.contains(&format!("const MAX_LAMPS: u32 = {lamps}u;")));
         let blend = crate::shadow::BLEND;
         assert!(SHADER.contains(&format!("const CASCADE_BLEND: f32 = {blend:?};")));
         let taps = crate::shadow::TAPS;

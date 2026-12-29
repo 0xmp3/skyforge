@@ -219,6 +219,11 @@ impl ViewDistances {
                 ) as u32,
                 splits: read("display/inumsplits", d.shadows.splits as f32, 4.0) as u32,
                 first: read("display/ffirstslicedistance", d.shadows.first, 20_000.0),
+                indoors: read(
+                    "display/finteriorshadowdistance",
+                    d.shadows.indoors,
+                    20_000.0,
+                ),
             },
             air_light: read("display/bvolumetriclightingenable", 1.0, 1.0) != 0.0,
             occlusion: read("display/bsaoenable", 1.0, 1.0) != 0.0,

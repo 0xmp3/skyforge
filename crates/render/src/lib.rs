@@ -64,7 +64,7 @@ pub use precipitation::PrecipitationFrame;
 pub use scene::LeafPose;
 pub use scene::SkinAddons;
 pub use screen_blood::{MAX_SCREEN_SPLATS, ScreenBloodFrame, ScreenSplat};
-pub use shadow::{ShadowSettings, SteadySun, SunShadows};
+pub use shadow::{LampShadows, ShadowSettings, SteadySun, SunShadows};
 pub use skin_particles::SkinParticles;
 pub use sky::{CloudFrame, SkyFrame, SunFrame};
 pub use texture::{TextureUpload, gpu_format};

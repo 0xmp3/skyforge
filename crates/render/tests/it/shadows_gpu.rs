@@ -17,8 +17,8 @@ use sky_render::shadow::ShadowSettings;
 use sky_render::skin::SkinVertex;
 use sky_render::terrain::{TerrainQuad, TerrainVertex};
 use sky_render::{
-    Aabb, FlyCamera, Gpu, Indices, Lighting, Model, Offscreen, PackedMesh, Renderer, ShadingSpace,
-    SunShadows, TextureUpload, Vertex,
+    Aabb, FlyCamera, Gpu, Indices, LampShadows, Lighting, Model, Offscreen, PackedMesh, PointLight,
+    Renderer, ShadingSpace, SunShadows, TextureUpload, Vertex,
 };
 
 const SIZE: u32 = 128;
@@ -696,4 +696,140 @@ fn the_air_is_lit_but_not_in_a_shadow() {
     let mut over = |height| centre(&s.shoot(&over(Vec3::ZERO, height), &plan));
     assert_eq!(over(200.0), LIT);
     assert_eq!(over(5000.0), 255);
+}
+
+/// A lamp at `LAMP` in the middle of a room 400 units wide, which `casts` or
+/// not, one that casts none beside it with the colour `beside`, and with
+/// `card` a small card halfway to the wall that lies `way` from it, off to one
+/// side. That wall, looked at where the card's shadow falls, and at the same
+/// place on the three other sides of its middle. Without the card the wall is
+/// at a slant.
+fn room(way: Vec3, casts: bool, beside: f32, card_there: bool) -> [Vec<u8>; 4] {
+    const LAMP: Vec3 = Vec3::new(700.0, -300.0, 150.0);
+    let toward = |way: Vec3| {
+        let mut camera = FlyCamera {
+            position: LAMP,
+            ..FlyCamera::default()
+        };
+        camera.aim(way, Vec3::Z);
+        camera
+    };
+    let gpu = pollster::block_on(Gpu::headless()).expect("gpu");
+    let mut r = Renderer::new(&gpu, Offscreen::FORMAT, ShadingSpace::Gamma);
+    let white = r.add_material(&Material {
+        two_sided: true,
+        ..Material::default()
+    });
+    let u = way.any_orthonormal_vector();
+    let v = way.cross(u);
+    let card = |at: Vec3, half: f32, u: Vec3| {
+        let corners = [-u - v, -u + v, u + v, u - v].map(|c| at + c * half);
+        quad(corners, v.cross(u), 255)
+    };
+    let slant = if card_there { u } else { (u + way).normalize() };
+    let wall = r.upload_mesh(&card(LAMP + way * 200.0, 200.0, slant));
+    let off = u * 30.0 + v * 15.0;
+    let small = r.upload_mesh(&card(LAMP + way * 100.0 + off, 8.0, u));
+    let mut plan = FramePlan {
+        instances: vec![InstanceRaw::new(Mat4::IDENTITY)],
+        opaque: vec![Batch {
+            mesh: wall,
+            material: white,
+            instances: 0..1,
+            water: None,
+        }],
+        ..FramePlan::default()
+    };
+    let lamp = PointLight {
+        position: LAMP,
+        color: Vec3::ONE,
+        radius: 600.0,
+        falloff: 1.0,
+        flicker: None,
+        emittance: None,
+        casts,
+    };
+    let other = PointLight {
+        position: LAMP + Vec3::splat(9.0),
+        color: Vec3::splat(beside),
+        casts: false,
+        ..lamp
+    };
+    let lighting = Lighting {
+        sun_color: Vec3::ZERO,
+        ambient: Vec3::splat(0.2),
+        points: vec![other, lamp],
+        ..Lighting::default()
+    };
+    let settings = ShadowSettings::default();
+    let lamps = LampShadows::new(settings, &lighting.points, &toward(way), 1.0);
+    plan.shadows.settings = settings;
+    for &(at, _) in &lamps.lamps {
+        plan.shadows.lamps.push(at);
+        for side in lamps.sides(at) {
+            // The wall casts too: it must not shade itself.
+            let items = if card_there {
+                [small, wall]
+            } else {
+                [wall, wall]
+            };
+            let items = items.map(|mesh| DrawItem {
+                mesh,
+                material: white,
+                transform: Mat4::IDENTITY,
+                blended: false,
+                center: at,
+                no_sort: false,
+                emittance: None,
+                water: None,
+            });
+            plan.add_shadow_map(side, &items, &[]);
+        }
+    }
+    let mut look = |to: Vec3| {
+        let camera = toward(way * 200.0 + to * 2.0);
+        let target = Offscreen::new(&gpu.device, SIZE, SIZE, r.color_format());
+        let (size, black) = ((SIZE, SIZE), wgpu::Color::BLACK);
+        r.render(&target.view, size, &camera, &lighting, &plan, black);
+        let px = target
+            .read_rgba8(&gpu.device, &gpu.queue)
+            .expect("readback");
+        px.as_chunks::<4>().0.iter().map(|p| p[0]).collect()
+    };
+    let (a, b) = (u * 30.0, v * 15.0);
+    [look(off), look(-a - b), look(a - b), look(b - a)]
+}
+
+/// A lamp's shadows fall where they should on every side of it.
+#[test]
+#[ignore = "needs a GPU"]
+fn a_lamp_throws_shadows_all_around() {
+    for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+        for way in [axis, -axis] {
+            let [dark, lit @ ..] = room(way, true, 0.0, true).map(|px| centre(&px));
+            assert!(dark.abs_diff(SHADED) <= 2, "{way}: {dark}");
+            assert!(lit.iter().all(|l| *l > 150), "{way}: {lit:?}");
+            let plain = centre(&room(way, false, 0.0, true)[0]);
+            assert!(plain > 150, "{way}, a lamp that throws none: {plain}");
+        }
+    }
+}
+
+/// A lamp beside it that throws none lights the shadow.
+#[test]
+#[ignore = "needs a GPU"]
+fn a_lamp_s_shadow_is_its_own() {
+    let [dark, ..] = room(Vec3::X, true, 0.5, true).map(|px| centre(&px));
+    assert!((SHADED + 60..200).contains(&dark), "{dark}");
+}
+
+/// A bare wall at a slant to the light does not shade itself.
+#[test]
+#[ignore = "needs a GPU"]
+fn a_wall_does_not_shade_itself_from_a_lamp() {
+    for way in [Vec3::X, Vec3::NEG_Z] {
+        let (with, without) = (room(way, true, 0.0, false), room(way, false, 0.0, false));
+        let pairs = with.iter().flatten().zip(without.iter().flatten());
+        assert!(pairs.map(|(a, b)| a.abs_diff(*b)).max() <= Some(2), "{way}");
+    }
 }

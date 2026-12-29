@@ -77,6 +77,8 @@ pub struct PointLight {
     /// colour is scaled by (negative for a negative light). `color` is
     /// what the source last gave.
     pub emittance: Option<(u64, f32)>,
+    /// Whether it throws shadows ([`crate::LampShadows`]).
+    pub casts: bool,
 }
 
 /// Knots of a flicker's noise in one of its cycles.
@@ -617,6 +619,7 @@ mod tests {
                 falloff: 1.0,
                 flicker: None,
                 emittance: None,
+                casts: false,
             }],
             ..Lighting::default()
         };
@@ -648,6 +651,7 @@ mod tests {
                 falloff: 1.0,
                 flicker: None,
                 emittance: None,
+                casts: false,
             })
             .collect();
         let l = Lighting {
@@ -803,6 +807,7 @@ mod selector_tests {
                 falloff: 1.0,
                 flicker: None,
                 emittance: None,
+                casts: false,
             })
             .collect()
     }

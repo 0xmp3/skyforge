@@ -1566,10 +1566,16 @@ impl App {
         } else {
             let aspect = gfx.config.width as f32 / gfx.config.height.max(1) as f32;
             let mut plan = scene.frame_plan_seen(&view.camera, aspect);
-            // Outdoors only: what a cell's own directional light does
-            // indoors is not the sun's.
-            let shadowed = gfx.renderer.shadows_supported() && gfx.renderer.has_sky();
-            if shadowed && view.lighting.sun_color.max_element() > 0.0 {
+            // The sun's outdoors, the lamps' indoors: what a cell's own
+            // directional light does there is not the sun's.
+            let shadowed = gfx.renderer.shadows_supported();
+            let sky = gfx.renderer.has_sky();
+            if shadowed && !sky {
+                let points = &view.lighting.points;
+                let lamps =
+                    sky_render::LampShadows::new(self.shadows, points, &view.camera, aspect);
+                scene.add_lamp_shadows(&mut plan, &lamps);
+            } else if shadowed && view.lighting.sun_color.max_element() > 0.0 {
                 let sun = sky_render::SunShadows {
                     settings: self.shadows,
                     to_sun: self.shadow_sun.follow(-view.lighting.sun_direction),
@@ -2315,6 +2321,11 @@ fn main() -> Result<()> {
                 0.0
             } else {
                 distances.shadows.distance
+            },
+            indoors: if args.no_shadows {
+                0.0
+            } else {
+                distances.shadows.indoors
             },
             ..distances.shadows
         },

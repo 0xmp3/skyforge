@@ -53,6 +53,20 @@ impl Frustum {
         }
     }
 
+    /// [`Frustum::sides`] of a perspective view, up to `far` ahead.
+    pub fn up_to(view_projection: Mat4, far: f32) -> Frustum {
+        let w = view_projection.row(3);
+        let mut out = Frustum::sides(view_projection);
+        out.planes[4] = Vec4::W * far - w;
+        out
+    }
+
+    /// Whether any of the solid between `corners` may be in view.
+    pub fn sees_hull(&self, corners: &[Vec3]) -> bool {
+        let outside = |p: &Vec4, c: &Vec3| p.truncate().dot(*c) + p.w < 0.0;
+        !(self.planes.iter()).any(|p| corners.iter().all(|c| outside(p, c)))
+    }
+
     /// This view without what lies wholly between the sides of `inner`.
     pub fn without(self, inner: &Frustum) -> Frustum {
         let [left, right, bottom, top, _] = inner.planes;

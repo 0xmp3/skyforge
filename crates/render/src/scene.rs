@@ -1491,19 +1491,39 @@ impl Scene {
         aspect: f32,
     ) {
         plan.shadows.settings = shadows.settings;
-        let held = self.view_model.as_ref().map(|(skinned, _)| skinned.clone());
         let mut nearer = None;
         for cascade in shadows.cascades(camera, aspect) {
             let volume = cascade.casters(nearer.as_ref());
             nearer = Some(cascade);
-            let mut items = self.placed_items(false, false, Some(&volume));
-            self.hung_items(Some(&volume), &mut items);
-            let skinned = (0..self.actor_skinned.len())
-                .filter(|i| held.as_ref().is_none_or(|h| !h.contains(i)))
-                .filter(|i| self.skinned_seen(*i, Some(&volume)))
-                .map(|i| &self.actor_skinned[i]);
-            plan.add_shadow_map(cascade, &items, skinned);
+            self.add_shadow_map(plan, cascade, &volume);
         }
+    }
+
+    /// Adds the shadow maps of lamps to a frame's plan, for a place without
+    /// a sun; what throws none is as for the sun's.
+    pub fn add_lamp_shadows(&self, plan: &mut FramePlan, shadows: &crate::LampShadows) {
+        plan.shadows.settings = shadows.settings;
+        for &lamp in &shadows.lamps {
+            plan.shadows.lamps.push(lamp.0);
+            for (i, side) in shadows.sides(lamp.0).into_iter().enumerate() {
+                match shadows.casters(lamp, i, &side) {
+                    Some(volume) => self.add_shadow_map(plan, side, &volume),
+                    None => plan.add_shadow_map(side, &[], &[]),
+                }
+            }
+        }
+    }
+
+    /// One map with what its `volume` holds.
+    fn add_shadow_map(&self, plan: &mut FramePlan, map: crate::shadow::Cascade, volume: &Frustum) {
+        let held = self.view_model.as_ref().map(|(skinned, _)| skinned);
+        let mut items = self.placed_items(false, false, Some(volume));
+        self.hung_items(Some(volume), &mut items);
+        let skinned = (0..self.actor_skinned.len())
+            .filter(|i| held.is_none_or(|h| !h.contains(i)))
+            .filter(|i| self.skinned_seen(*i, Some(volume)))
+            .map(|i| &self.actor_skinned[i]);
+        plan.add_shadow_map(map, &items, skinned);
     }
 
     /// Whether `view`, when there is one, may see the skinned shape `i`.

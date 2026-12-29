@@ -720,3 +720,11 @@ fn the_ambient_occlusion_can_be_turned_off_in_the_inis() {
     assert!(of("") && of("[Display]\nbSAOEnable=1\n"));
     assert!(!of("[Display]\r\nbSAOEnable=0\r\n"));
 }
+
+#[test]
+fn how_far_lamps_throw_shadows_comes_from_the_inis() {
+    let of = |text: &str| ViewDistances::from_ini(text).shadows.indoors;
+    assert_eq!(of(""), 3000.0);
+    assert_eq!(of("[Display]\r\nfInteriorShadowDistance=500.0\r\n"), 500.0);
+    assert_eq!(of("[Display]\nfInteriorShadowDistance=0\n"), 0.0);
+}

@@ -275,6 +275,7 @@ pub fn reading_light(eye: Vec3) -> sky_render::PointLight {
         falloff: 1.0,
         flicker: None,
         emittance: None,
+        casts: false,
     }
 }
 

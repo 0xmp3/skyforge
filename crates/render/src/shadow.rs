@@ -13,6 +13,9 @@
 //! moves in small steps ([`SteadySun`]), since every new direction lays the
 //! texels anew.
 //!
+//! Indoors there is no sun, and the maps are those of the lamps that throw
+//! shadows ([`LampShadows`]): six for each, a cube around it.
+//!
 //! TODO(unverified) against the original: the fade at the shadow distance,
 //! the softness of the edges, the blend between two maps and the step of
 //! the sun.
@@ -22,6 +25,8 @@ use glam::{Mat4, Vec3, Vec4};
 
 use crate::batch::{Batch, SkinnedBatch};
 use crate::camera::FlyCamera;
+use crate::lights::PointLight;
+use crate::mesh::Aabb;
 use crate::view_cull::Frustum;
 
 /// Most maps the shader looks through (`SunShadow` in `shader.wgsl`).
@@ -76,6 +81,9 @@ pub struct ShadowSettings {
     pub splits: u32,
     /// `fFirstSliceDistance`: how far the first of them reaches.
     pub first: f32,
+    /// `fInteriorShadowDistance`: indoors, the lamps whose light reaches no
+    /// nearer to the eye throw none. 0: none do.
+    pub indoors: f32,
 }
 
 impl Default for ShadowSettings {
@@ -87,6 +95,7 @@ impl Default for ShadowSettings {
             resolution: 2048,
             splits: 2,
             first: 2000.0,
+            indoors: 3000.0,
         }
     }
 }
@@ -103,6 +112,11 @@ impl ShadowSettings {
             size /= 2;
         }
         size
+    }
+
+    /// Texels along the side of a lamp's six maps.
+    pub fn lamp_texels(&self) -> u32 {
+        self.texels().min(LAMP_TEXELS)
     }
 
     /// How far from the eye each map reaches, near to far. Two maps are the
@@ -242,6 +256,117 @@ impl SunShadows {
     }
 }
 
+/// Most lamps that throw shadows at once (`MAX_LAMPS` in `shader.wgsl`).
+/// Ours; TODO(unverified): how many the original lets.
+pub const MAX_LAMPS: usize = 4;
+
+/// Views of a lamp: the six sides of a cube around it.
+pub const FACES: usize = 6;
+
+/// Most maps of a frame, the sun's or the lamps'.
+pub const MAX_MAPS: usize = MAX_LAMPS * FACES;
+
+/// Most texels along a lamp's map. Ours, for the memory: 96 MB for all.
+const LAMP_TEXELS: u32 = 1024;
+
+/// What lies nearer to a lamp than this throws no shadow: its flame.
+const LAMP_NEAR: f32 = 1.0;
+
+/// Ahead and up of a lamp's views; right is `ahead` x `up`. In the order of
+/// `lamp_shadow` in `shader.wgsl`.
+const SIDES: [(Vec3, Vec3); FACES] = [
+    (Vec3::X, Vec3::Z),
+    (Vec3::NEG_X, Vec3::Z),
+    (Vec3::Y, Vec3::Z),
+    (Vec3::NEG_Y, Vec3::Z),
+    (Vec3::Z, Vec3::Y),
+    (Vec3::NEG_Z, Vec3::Y),
+];
+
+/// The lamps and the settings a frame's shadows are drawn with: indoors,
+/// where there is no sun.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LampShadows {
+    pub settings: ShadowSettings,
+    /// Where each stands and how far it shines.
+    pub lamps: Vec<(Vec3, f32)>,
+    /// What the camera sees: a side whose light lies outside is left empty.
+    pub view: Frustum,
+}
+
+impl LampShadows {
+    /// Those of `lights` that throw shadows into the view of `camera` and
+    /// whose light reaches nearest to it.
+    pub fn new(
+        settings: ShadowSettings,
+        lights: &[PointLight],
+        camera: &FlyCamera,
+        aspect: f32,
+    ) -> LampShadows {
+        let eye = camera.position;
+        let view = Frustum::of(camera.view_projection(aspect));
+        let seen = |l: &&PointLight| {
+            let b = Aabb {
+                min: l.position - l.radius,
+                max: l.position + l.radius,
+            };
+            view.sees_box(&b)
+        };
+        let far = |l: &PointLight| l.position.distance(eye) - l.radius;
+        // A light that is out, or takes light away, has no shadow.
+        let shines = |l: &&PointLight| l.casts && l.color.max_element() > 0.0;
+        let mut near: Vec<&PointLight> = (lights.iter().filter(shines))
+            .filter(|l| far(l) < settings.indoors)
+            .filter(seen)
+            .collect();
+        near.sort_by(|a, b| far(a).total_cmp(&far(b)));
+        near.truncate(MAX_LAMPS);
+        LampShadows {
+            settings,
+            lamps: near.iter().map(|l| (l.position, l.radius)).collect(),
+            view,
+        }
+    }
+
+    /// The six maps of the lamp at `at`.
+    pub fn sides(&self, at: Vec3) -> [Cascade; FACES] {
+        let size = self.settings.lamp_texels() as f32;
+        // A little wider than a quarter turn: the taps stay in the map.
+        let half = size / (size - 2.0 * BORDER);
+        SIDES.map(|(ahead, up)| {
+            let right = ahead.cross(up);
+            let row = |v: Vec3, by: f32| (v / by).extend(-v.dot(at) / by);
+            let rows = [
+                row(right, half),
+                row(up, half),
+                Vec4::W * LAMP_NEAR,
+                row(ahead, 1.0),
+            ];
+            Cascade {
+                view_proj: Mat4::from_cols(rows[0], rows[1], rows[2], rows[3]).transpose(),
+                texel: 2.0 * half / size,
+            }
+        })
+    }
+
+    /// What can throw a shadow into the view from side `i` of a lamp at `at`
+    /// that shines as far as `radius`; `None` when nothing there is seen.
+    pub fn casters(&self, (at, radius): (Vec3, f32), i: usize, side: &Cascade) -> Option<Frustum> {
+        let (ahead, up) = SIDES[i];
+        let right = ahead.cross(up);
+        let far = |r: f32, u: f32| at + (ahead + right * r + up * u) * radius;
+        let lit = [
+            at,
+            far(-1.0, -1.0),
+            far(1.0, -1.0),
+            far(1.0, 1.0),
+            far(-1.0, 1.0),
+        ];
+        let seen = self.view.sees_hull(&lit);
+        seen.then(|| Frustum::up_to(side.view_proj, radius))
+    }
+}
+
 /// The sun's direction as the shadows follow it: it stays until the sun
 /// has moved on by [`SUN_STEP`].
 #[derive(Debug, Clone, Copy, Default)]
@@ -271,9 +396,13 @@ pub struct CascadePlan {
     pub skinned: Vec<SkinnedBatch>,
 }
 
-/// The sun's shadows of a frame; without maps it has none.
+/// The shadows of a frame, the sun's or indoors the lamps'; without maps it
+/// has none.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ShadowPlan {
+    /// Where the lamps stand that the maps are of, [`FACES`] for each. The
+    /// sun's maps when empty.
+    pub lamps: Vec<Vec3>,
     pub maps: Vec<CascadePlan>,
     pub settings: ShadowSettings,
 }
@@ -289,12 +418,30 @@ pub struct ShadowUniform {
     /// x: number of maps; y: the shadow distance; z: over how many units
     /// before it they fade; w: 1 / resolution.
     pub params: [f32; 4],
+    /// xyz: where a lamp with maps stands.
+    pub lamps: [[f32; 4]; MAX_LAMPS],
+    /// x: number of lamps with maps, of which the first map is number 0;
+    /// y: world units a texel covers one unit from the lamp; z: the near
+    /// plane; w: half the width of a map one unit from the lamp.
+    pub lamp_params: [f32; 4],
 }
 
 impl ShadowUniform {
     /// For `plan`, whose maps are `resolution` texels wide.
     pub fn of(plan: &ShadowPlan, resolution: u32) -> ShadowUniform {
         let mut out = ShadowUniform::zeroed();
+        out.params[3] = 1.0 / resolution.max(1) as f32;
+        if let (false, Some(first)) = (plan.lamps.is_empty(), plan.maps.first()) {
+            for (slot, at) in out.lamps.iter_mut().zip(&plan.lamps) {
+                *slot = at.extend(1.0).to_array();
+                out.lamp_params[0] += 1.0;
+            }
+            let texel = first.cascade.texel;
+            out.lamp_params[1] = texel;
+            out.lamp_params[2] = LAMP_NEAR;
+            out.lamp_params[3] = texel * resolution as f32 / 2.0;
+            return out;
+        }
         let maps = plan.maps.iter().take(MAX_CASCADES);
         for (i, m) in maps.enumerate() {
             out.view_proj[i] = m.cascade.view_proj.to_cols_array_2d();
@@ -302,7 +449,7 @@ impl ShadowUniform {
             out.params[0] += 1.0;
         }
         let d = plan.settings.distance;
-        out.params[1..].copy_from_slice(&[d, (d * FADE).max(1.0), 1.0 / resolution.max(1) as f32]);
+        out.params[1..3].copy_from_slice(&[d, (d * FADE).max(1.0)]);
         out
     }
 }
@@ -310,7 +457,6 @@ impl ShadowUniform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mesh::Aabb;
 
     fn sun() -> Vec3 {
         Vec3::new(0.5, -0.3, 0.7).normalize()
@@ -321,6 +467,95 @@ mod tests {
             position,
             yaw,
             ..FlyCamera::default()
+        }
+    }
+
+    #[test]
+    fn the_nearest_lamps_that_shine_throw_shadows() {
+        let lamp = |x: f32, casts, color| PointLight {
+            position: Vec3::X * x,
+            color,
+            radius: 100.0,
+            falloff: 1.0,
+            flicker: None,
+            emittance: None,
+            casts,
+        };
+        let on = Vec3::ONE;
+        let mut all: Vec<PointLight> = [500.0, 100.0, 400.0, 300.0, 200.0]
+            .map(|x| lamp(x, true, on))
+            .to_vec();
+        all.extend([
+            lamp(10.0, false, on),
+            lamp(20.0, true, Vec3::ZERO),
+            lamp(30.0, true, -on),
+        ]);
+        let of = |indoors| {
+            let settings = ShadowSettings {
+                indoors,
+                ..ShadowSettings::default()
+            };
+            let lamps = LampShadows::new(settings, &all, &camera(Vec3::ZERO, 0.0), 1.0).lamps;
+            lamps.iter().map(|(at, _)| at.x).collect::<Vec<f32>>()
+        };
+        assert_eq!(of(3000.0), [100.0, 200.0, 300.0, 400.0]);
+        assert_eq!(of(150.0), [100.0, 200.0], "by where their light ends");
+        assert!(of(0.0).is_empty(), "turned off");
+    }
+
+    /// A view that leaves nothing out.
+    fn everywhere() -> Frustum {
+        Frustum::of(Mat4::ZERO)
+    }
+
+    /// Behind the eye a lamp has maps only while its light is seen, and no
+    /// map for a side that shines away from the view.
+    #[test]
+    fn what_shines_out_of_view_has_no_map() {
+        let lamp = |x: f32| PointLight {
+            position: Vec3::X * x,
+            color: Vec3::ONE,
+            radius: 300.0,
+            falloff: 1.0,
+            flicker: None,
+            emittance: None,
+            casts: true,
+        };
+        let eye = camera(Vec3::ZERO, 0.0);
+        let of = |x: f32| LampShadows::new(ShadowSettings::default(), &[lamp(x)], &eye, 1.0);
+        assert!(of(-400.0).lamps.is_empty(), "its light ends behind the eye");
+        let near = of(-100.0);
+        let at = (Vec3::X * -100.0, 300.0);
+        assert_eq!(near.lamps, [at]);
+        let sides = near.sides(at.0);
+        assert!(near.casters(at, 0, &sides[0]).is_some(), "ahead");
+        assert!(near.casters(at, 1, &sides[1]).is_none(), "backward");
+    }
+
+    /// Each side is given what stands before it, as far as the lamp shines.
+    #[test]
+    fn a_lamp_s_side_holds_what_its_light_reaches() {
+        let at = Vec3::new(10.0, 20.0, 30.0);
+        let lamps = LampShadows {
+            settings: ShadowSettings::default(),
+            lamps: vec![(at, 300.0)],
+            view: everywhere(),
+        };
+        let seen = |p: Vec3| -> Vec<usize> {
+            let b = Aabb {
+                min: p - 1.0,
+                max: p + 1.0,
+            };
+            let sides = lamps.sides(at);
+            let holds = |i: &usize| {
+                let volume = lamps.casters((at, 300.0), *i, &sides[*i]);
+                volume.is_some_and(|v| v.sees_box(&b))
+            };
+            (0..FACES).filter(holds).collect()
+        };
+        for (i, (ahead, _)) in SIDES.iter().enumerate() {
+            assert_eq!(seen(at + *ahead * 200.0), [i]);
+            assert!(seen(at + *ahead * 400.0).is_empty());
         }
     }
 
@@ -606,6 +841,7 @@ mod tests {
             })
             .collect();
         let plan = ShadowPlan {
+            lamps: Vec::new(),
             maps,
             settings: s.settings,
         };
