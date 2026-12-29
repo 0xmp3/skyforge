@@ -217,6 +217,7 @@ pub fn lighting(s: &SkyState, points: Vec<PointLight>) -> Lighting {
         ambient_cube: Some(s.ambient_cube.map(vec3)),
         points,
         image_space: Some(crate::water::place_grade(&s.grading)),
+        air: Some(vec3(s.air_light)),
     }
 }
 
@@ -1077,6 +1078,12 @@ mod tests {
         assert!((l.ambient - Vec3::X).length() < 1e-5);
         let f = l.fog.unwrap();
         assert_eq!((f.near, f.far), (10.0, 100.0));
+        // The air: the sunlight times the weather's intensity.
+        assert_eq!(l.air, Some(Vec3::ZERO), "a weather that names none");
+        let mut w = w;
+        w.air_light[1].intensity = 2.0;
+        let l = lighting(&sky_state(&w, &t, 12.0), vec![]);
+        assert!((l.air.unwrap() - l.sun_color * 2.0).length() < 1e-5);
     }
 
     /// Near sunset the disc is low while the light keeps its height: the

@@ -705,3 +705,11 @@ fn the_shadows_settings_come_from_the_inis() {
     assert_eq!(none.texels(), 2048, "the default");
     assert!(of("[Display]\nfShadowDistance=0\n").reaches().is_empty());
 }
+
+#[test]
+fn the_light_in_the_air_can_be_turned_off_in_the_inis() {
+    let of = |text: &str| ViewDistances::from_ini(text).air_light;
+    assert!(of("[Display]\nbVolumetricLightingEnable=1\n"));
+    assert!(!of("[Display]\r\nbVolumetricLightingEnable=0\r\n"));
+    assert!(of("") && of("[Display]\nbVolumetricLightingEnable=x\n"));
+}

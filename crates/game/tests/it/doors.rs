@@ -181,7 +181,10 @@ fn fade_darkens_and_comes_back() {
 
 #[test]
 fn a_faded_frame_scales_every_light_toward_black() {
-    let mut l = sky_render::Lighting::default();
+    let mut l = sky_render::Lighting {
+        air: Some(Vec3::splat(2.0)),
+        ..Default::default()
+    };
     l.points.push(sky_render::PointLight {
         position: Vec3::ZERO,
         color: Vec3::ONE,
@@ -194,6 +197,7 @@ fn a_faded_frame_scales_every_light_toward_black() {
     let half = doors::faded(&l, 0.5);
     assert_eq!(half.sun_color, l.sun_color * 0.5);
     assert_eq!(half.ambient, l.ambient * 0.5);
+    assert_eq!(half.air, Some(Vec3::ONE));
     assert_eq!(half.points[0].color, Vec3::splat(0.5));
     let black = doors::faded(&l, 1.0);
     assert_eq!(black.sun_color, Vec3::ZERO);

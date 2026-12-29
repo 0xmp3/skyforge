@@ -1,6 +1,7 @@
 //! Renderer for Skyrim SE assets.
 
 pub mod actor;
+pub mod air_light;
 pub mod alternate;
 pub mod anim;
 pub mod batch;

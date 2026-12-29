@@ -158,6 +158,9 @@ struct Args {
     /// Do not draw the sun's shadows.
     #[arg(long)]
     no_shadows: bool,
+    /// Do not draw the light in the air (as `bVolumetricLightingEnable=0`).
+    #[arg(long)]
+    no_air_light: bool,
     /// Camera yaw and pitch in degrees at the start of `--worldspace` or
     /// `--cell` (yaw 0 looks east, 90 north), for screenshots.
     #[arg(long, num_args = 2, value_names = ["YAW", "PITCH"], allow_negative_numbers = true)]
@@ -911,6 +914,8 @@ struct App {
     vsync: bool,
     /// `--grass-fade-distance`.
     grass_fade: f32,
+    /// `--no-air-light`, or the ini has it off.
+    no_air_light: bool,
     /// The ini's, with no distance under `--no-shadows`.
     shadows: sky_render::ShadowSettings,
     shadow_sun: sky_render::SteadySun,
@@ -999,6 +1004,7 @@ impl App {
         self.wayland = on_wayland(el);
         let mut renderer = Renderer::new(&gpu, view_format, self.space);
         renderer.set_place_grade_off(self.no_image_space);
+        renderer.set_air_light_off(self.no_air_light);
         if !renderer.bc_supported {
             eprintln!("warning: adapter lacks BC textures; decoding them on the CPU");
         }
@@ -1329,6 +1335,7 @@ impl App {
         if let Some(gfx) = self.gfx.as_mut() {
             gfx.renderer = Renderer::new(&gfx.gpu, gfx.view_format, self.space);
             gfx.renderer.set_place_grade_off(self.no_image_space);
+            gfx.renderer.set_air_light_off(self.no_air_light);
         }
     }
 
@@ -2291,6 +2298,7 @@ fn main() -> Result<()> {
         render_times: VecDeque::new(),
         vsync: !args.no_vsync,
         grass_fade: args.grass_fade_distance.unwrap_or(distances.grass_fade),
+        no_air_light: args.no_air_light || !distances.air_light,
         shadows: sky_render::ShadowSettings {
             distance: if args.no_shadows {
                 0.0

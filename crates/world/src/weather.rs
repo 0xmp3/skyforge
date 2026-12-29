@@ -91,6 +91,34 @@ pub struct Weather {
     pub model: Option<String>,
     /// `IMSP`: the grade at sunrise, by day, at sunset and by night.
     pub image_spaces: [crate::Grading; 4],
+    /// `HNAM`: the light in the air at sunrise, by day, at sunset and by
+    /// night; none where the weather names none.
+    pub air_light: [AirLight; 4],
+}
+
+/// A `VOLI`, reduced to what is drawn of it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct AirLight {
+    pub intensity: f32,
+    /// 0..1 share of `color` in the light's own colour.
+    pub custom_color: f32,
+    pub color: [f32; 3],
+}
+
+impl AirLight {
+    /// Out of range or missing values: a hostile record lights nothing up
+    /// past 16 (the shipped ones go to 4).
+    fn from_record(v: &sky_records::Voli<'_>) -> AirLight {
+        let value = |v: Option<f32>, default: f32, max: f32| {
+            v.filter(|v| v.is_finite())
+                .map_or(default, |v| v.clamp(0.0, max))
+        };
+        AirLight {
+            intensity: value(v.intensity, 0.0, 16.0),
+            custom_color: value(v.custom_color, 0.0, 1.0),
+            color: v.color.map(|c| value(c, 1.0, 1.0)),
+        }
+    }
 }
 
 /// `Sky\Stars.nif` to `meshes/sky/stars.nif`.
@@ -157,6 +185,7 @@ impl Weather {
             model: w.model.as_deref().map(normalize_sky_model_path),
             // Resolved by `World::weather`.
             image_spaces: Default::default(),
+            air_light: Default::default(),
         }
     }
 }
@@ -282,8 +311,22 @@ impl World<'_> {
                 image_spaces: w.image_spaces.map_or_else(Default::default, |four| {
                     four.map(|f| resolve(f).and_then(|i| self.grading(i)).unwrap_or_default())
                 }),
+                air_light: w.volumetric_lighting.map_or_else(Default::default, |four| {
+                    four.map(|f| {
+                        let v = resolve(f).and_then(|i| self.air_light(i).ok());
+                        v.unwrap_or_default()
+                    })
+                }),
                 ..Weather::from_record(&w)
             })
+        })
+    }
+
+    /// Decodes the winning `VOLI` of `id`.
+    pub fn air_light(&self, id: GlobalFormId) -> Result<AirLight> {
+        self.decoded(id, b"VOLI", "volumetric lighting", |body, _| {
+            let v = sky_records::Voli::decode(body, false)?;
+            Ok(AirLight::from_record(&v))
         })
     }
 
@@ -629,5 +672,40 @@ mod tests {
         for i in [0, 2, 3] {
             assert_eq!(got[i], crate::Grading::default(), "slot {i}");
         }
+    }
+
+    /// `HNAM` resolves to the four records' light in the air; a slot that
+    /// names none has none, and hostile values stay in range.
+    #[test]
+    fn a_weather_carries_its_light_in_the_air() {
+        let voli = |id: u32, fields: &[(&[u8; 4], f32)]| {
+            let mut v = sub(b"EDID", &zstr("Air"));
+            for (sig, x) in fields {
+                v.extend(sub(sig, &x.to_le_bytes()));
+            }
+            record(b"VOLI", 0, id, &v)
+        };
+        let mut all = voli(0x700, &[(b"CNAM", 4.0), (b"DNAM", 0.5), (b"FNAM", 0.25)]);
+        all.extend(voli(0x701, &[(b"CNAM", f32::NAN), (b"DNAM", -3.0)]));
+        all.extend(voli(0x702, &[(b"CNAM", 1e9), (b"ENAM", f32::INFINITY)]));
+        let hnam: Vec<u8> = [0x700u32, 0x701, 0x702, 0x999]
+            .iter()
+            .flat_map(|f| f.to_le_bytes())
+            .collect();
+        let mut file = tes4(0, 0, &[], None);
+        file.extend(group(*b"VOLI", 0, &all));
+        let clear = wthr(0x800, "Clear", 0, &sub(b"HNAM", &hnam));
+        file.extend(group(*b"WTHR", 0, &clear));
+        let w = world_of(vec![("Test.esm", file)]).expect("world");
+        let got = w.weather(gid(0x800)).expect("clear").air_light;
+        let air = |intensity, custom_color, color| AirLight {
+            intensity,
+            custom_color,
+            color,
+        };
+        assert_eq!(got[0], air(4.0, 0.5, [1.0, 0.25, 1.0]));
+        assert_eq!(got[1], air(0.0, 0.0, [1.0; 3]));
+        assert_eq!(got[2], air(16.0, 0.0, [1.0; 3]));
+        assert_eq!(got[3], AirLight::default());
     }
 }
