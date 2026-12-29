@@ -31,7 +31,7 @@
 //! engine's ungraded frame, on walls, roofs and stones: the mean error is
 //! 6.9 of 255 with it, 12.7 without contrast and 28 around 0.5, and one
 //! exposure ([`PLACE_EXPOSURE`]) does for all of them. In three photographs of
-//! an interior the same rule and exposure leave 3.6, against 8.7 without
+//! an interior the same rule and exposure leave 3.8, against 8.7 without
 //! contrast (rug, planks, furniture away from the lamps). The mean follows the
 //! view over [`EYE_SECONDS`], as an eye does. All this is about the colours on
 //! the screen, so a frame shaded in linear light is graded gamma-encoded.

@@ -732,7 +732,7 @@ water the water's own goes first.
   In another space, and after a black frame, the eye starts anew.
 - **Indoors the same rule holds**, with the same exposure: in three photographs
   of the Bannered Mare (contrast 1.22, no mods, no volumetric light, no ambient
-  occlusion) the mean error on twelve patches of rug, planks and furniture is 3.6
+  occlusion) the mean error on twelve patches of rug, planks and furniture is 3.8
   of 255, against 8.7 without contrast. Fitted there alone the exposure is 0.86
   (3.5). It also makes the room warmer, as the original's: what is taken from
   every channel alike weighs most on the weakest, blue. TODO(unverified): other
