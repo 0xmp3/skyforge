@@ -449,30 +449,35 @@ fn a_mipmapped_bc_texture_uploads_decoded_without_bc_support() {
 }
 
 /// A distant shape's texture goes on past its edge when the shape says so,
-/// and stops there when it does not: seen where the coordinates are 1.25,
-/// on a texture dark on its left half and bright on its right.
+/// and stops there when it does not: seen where one coordinate is 1.25, on
+/// a texture dark on its first half along that one and bright on its second.
 #[test]
 #[ignore = "needs a GPU"]
 fn a_distant_shapes_texture_repeats_only_when_it_says_so() {
     use sky_render::lod::LodShape;
     use wgpu::AddressMode::{ClampToEdge, Repeat};
     let gpu = pollster::block_on(Gpu::headless()).expect("gpu");
-    for (u, v, want) in [
-        (Repeat, Repeat, 0),
-        (Repeat, ClampToEdge, 0),
-        (ClampToEdge, Repeat, 255),
-        (ClampToEdge, ClampToEdge, 255),
-    ] {
+    let modes = [
+        [Repeat, Repeat],
+        [Repeat, ClampToEdge],
+        [ClampToEdge, Repeat],
+        [ClampToEdge, ClampToEdge],
+    ];
+    for (clamp, along) in modes.iter().flat_map(|&m| [(m, 0), (m, 1)]) {
+        let want = if clamp[along] == Repeat { 0 } else { 255 };
         let mut r = Renderer::new(&gpu, Offscreen::FORMAT, ShadingSpace::Gamma);
         let half: Vec<u8> = (0..8 * 8)
-            .flat_map(|i| [if i % 8 < 4 { 0 } else { 255 }, 255, 255, 255])
+            .flat_map(|i| {
+                let at = [i % 8, i / 8][along];
+                [if at < 4 { 0 } else { 255 }, 255, 255, 255]
+            })
             .collect();
         r.write_rgba_texture("half", 8, 8, &half).expect("texture");
         let corner = |x: f32, y: f32| Vertex {
             position: [x * 500.0, y * 500.0, 0.0],
             normal: [0.0, 0.0, 1.0],
             tangent: [1.0, 0.0, 0.0, 1.0],
-            uv: [1.25, 0.5],
+            uv: [[1.25, 0.5], [0.5, 1.25]][along],
             color: [255; 4],
         };
         let big = Aabb {
@@ -497,7 +502,7 @@ fn a_distant_shapes_texture_repeats_only_when_it_says_so() {
             model_space_normals: false,
             alpha_test: None,
             two_sided: false,
-            clamp: [u, v],
+            clamp,
             clip_loaded: false,
             bounds: big,
         });
@@ -525,6 +530,6 @@ fn a_distant_shapes_texture_repeats_only_when_it_says_so() {
             .read_rgba8(&gpu.device, &gpu.queue)
             .expect("readback");
         let i = (8 * 16 + 8) * 4;
-        assert_eq!((px[i], px[i + 1]), (want, 255), "{u:?} {v:?}");
+        assert_eq!((px[i], px[i + 1]), (want, 255), "{clamp:?} {along}");
     }
 }
