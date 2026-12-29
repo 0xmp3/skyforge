@@ -175,8 +175,9 @@ struct Args {
     /// `fGrassStartFadeDistance`; without it the ini's, else 7000.
     #[arg(long)]
     grass_fade_distance: Option<f32>,
-    /// Least spacing of the grass, as the original's `iMinGrassSize`
-    /// (larger: thinner grass).
+    /// Least spacing of the grass, as the original's `iMinGrassSize`. Each
+    /// grass has a spacing of its own, 30 to 68 units in vanilla: from about 30
+    /// up to 128 this thins it out, less or more changes nothing further.
     #[arg(long, default_value_t = sky_world::grass::DEFAULT_MIN_GRASS_SIZE)]
     grass_size: f32,
     /// `plugins.txt` listing extra plugins for `--cell`/`--worldspace` (`*Name` is active).
@@ -2062,7 +2063,8 @@ fn session_config(
 fn stream_config(args: &Args) -> StreamConfig {
     StreamConfig {
         grass: (!args.no_grass).then(|| sky_world::grass::GrassSettings {
-            // 8 units is already 262,144 grid points a cell.
+            // For a mod's grass without a spacing of its own: 8 units is
+            // already 262,144 candidates a cell.
             spacing: args.grass_size.max(8.0),
             ..Default::default()
         }),

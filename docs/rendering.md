@@ -103,20 +103,23 @@ model, a box around its plants and their number (the plants themselves are not i
   side as the `position range` fits into it: 8 for 30 and 32, 7 for 36, 6 for 40 to 42, 5
   for 50. `iMinGrassSize` is taken as the least spacing (TODO(unverified)).
 - A candidate counts if the *nearest* point of the 128-unit grid has any share of the
-  texture, and then stays with the chance `density`, however small the share. So grass
-  stands in blocks around the painted points and stops at their edge.
+  texture, and then stays with the chance `density`. So grass stands in blocks around
+  the painted points and stops at their edge. Above a share of 0.1 its size makes no
+  difference (0.99 of the full number, give or take 0.03, above 0.3). TODO(unverified):
+  below that, an eighth of the plants, the files leave open whether fewer grow. Shares
+  below 0.001 are left over from rounding and grow nothing here.
+- A grass on two textures of a quadrant grows once for each.
 - All three grasses of the longest vanilla lists grow, not two.
 
-By this rule 130,767 plants grow here, 1.02 times the original's, and each of the eleven
-kinds with more than 1000 plants comes to 0.97 to 1.09 of its number; the rule before (a
-candidate every 20 units, thinned by the share) gave 2.20 times as many. In groups of 40
-plants and more the typical miss is 6%, where chance alone makes about 5%. Tried and
-worse: the share as a chance (17%), shares between the points, a tile of 128, 512 or 2048
-units, the largest or the uppermost texture alone.
+By this rule, with the cells' water, 129,558 plants grow here, 1.01 times the original's,
+and each of the thirteen kinds with more than 200 plants comes to 0.97 to 1.08 of its
+number; the rule before (a candidate every 20 units, thinned by the share) gave 2.20
+times as many. The groups of 40 plants and more miss by 1.5 times what chance makes.
+Tried on the same counts and worse: the share as a chance, shares between the points, a
+tile of 128, 512 or 2048 units, the largest or the uppermost texture alone.
 
-TODO(unverified): water grasses, left out of the comparison; the boxes reach over the
-sides of a quadrant by up to the position range, so the original's plants cross a cell's
-border, ours are dropped there (under 1%).
+TODO(unverified): the boxes reach over the sides of a quadrant by up to the position
+range, so the original's plants cross a cell's border; ours are dropped there (under 1%).
 
 A plant is turned by up to half a circle clockwise, not any way round. The original
 puts the same plants in the same places every time, so the model was laid over
@@ -441,7 +444,8 @@ Riverwood's grass keeps 0.82 there and 0.83 here at 11:00. Cost on an RX 9070 XT
 
 TODO(unverified): the very brightest surfaces, where the original's is weaker; the
 narrowest corners, where it is stronger (a wall behind a chair 0.68 there, 0.88
-here). Ground under grass is darker here, since grass grows more evenly.
+here). Ground under grass was darker here while grass grew too thick and too evenly;
+not measured again since.
 
 ## The lamps' shadows
 

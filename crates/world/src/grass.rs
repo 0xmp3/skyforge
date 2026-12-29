@@ -14,7 +14,8 @@
 //!   longest vanilla lists grow: measured.
 //! * A candidate counts where the nearest point of the land's 128-unit grid has
 //!   any share of the grass's texture, and is kept with probability
-//!   `density / 100`, however large the share is. Measured (docs/rendering.md).
+//!   `density / 100`, however large the share is. Measured (docs/rendering.md);
+//!   UNVERIFIED for shares below a tenth.
 //! * It moves by up to `position range` units on X and Y, gets a random
 //!   turn of up to half a circle clockwise (measured, see `yaw`), a scale
 //!   of `1 ± height range` (all axes with "uniform scaling", else Z only)
@@ -58,6 +59,10 @@ pub const DEFAULT_MAX_GRASS_TYPES: usize = 3;
 
 /// The side of the squares into which a grass's candidates are fitted.
 const TILE: f32 = 256.0;
+
+/// A texture's share below this is a rounding error of the land's data, and
+/// grows nothing: Tamriel has some 1,500 such points.
+const LEAST_SHARE: f32 = 0.001;
 
 /// Placement settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -258,12 +263,12 @@ fn steps(position_range: f32, least: f32) -> usize {
 
 /// Whether the texture `tex` of a quadrant (0 the base, then the layers in
 /// order) has a share at the point `(col, row)` of the alpha grid. The base has
-/// what the layers leave of 1, a rounding error aside.
+/// what the layers leave of 1.
 fn grows(layers: &[TextureLayer], tex: usize, col: usize, row: usize) -> bool {
     let share = |l: &TextureLayer| l.opacity.get(row * QUAD_GRID + col).copied().unwrap_or(0.0);
     match tex.checked_sub(1) {
-        Some(i) => layers.get(i).is_some_and(|l| share(l) > 0.0),
-        None => layers.iter().map(share).sum::<f32>() < 0.999,
+        Some(i) => layers.get(i).is_some_and(|l| share(l) > LEAST_SHARE),
+        None => layers.iter().map(share).sum::<f32>() < 1.0 - LEAST_SHARE,
     }
 }
 

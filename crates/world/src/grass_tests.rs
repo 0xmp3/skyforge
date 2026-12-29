@@ -106,6 +106,51 @@ fn hidden_quadrants_grow_no_grass() {
     }
 }
 
+/// Each quadrant's grass stands in it, in the middle of its steps.
+#[test]
+fn a_quadrants_grass_stands_in_it() {
+    let g = grass(100, data(100));
+    let (x0, y0) = (2.0 * CELL_SIZE, -3.0 * CELL_SIZE);
+    for only in 0..4 {
+        let mut l = land(0.0);
+        l.hide([0, 1, 2, 3].map(|q| q != only));
+        let cell = place(&l, None, std::slice::from_ref(&g), &[]);
+        assert_eq!(cell.instances.len(), SIDE * SIDE / 4);
+        let step = CELL_SIZE / SIDE as f32;
+        for i in &cell.instances {
+            let (x, y) = (i.position[0] - x0, i.position[1] - y0);
+            let q = usize::from(y >= CELL_SIZE / 2.0) * 2 + usize::from(x >= CELL_SIZE / 2.0);
+            assert_eq!(q, only, "{x} {y}");
+            for v in [x, y] {
+                assert!(
+                    (v / step).fract() - 0.5 < 0.01 && (v / step).fract() > 0.49,
+                    "{v}"
+                );
+            }
+        }
+    }
+}
+
+/// The four quadrants are not the same pattern four times.
+#[test]
+fn quadrants_draw_apart() {
+    let cell = place(&land(0.0), None, &[grass(100, data(50))], &[]);
+    let half = CELL_SIZE / 2.0;
+    let mut spots = [(); 4].map(|()| std::collections::HashSet::new());
+    for i in &cell.instances {
+        let (x, y) = (
+            i.position[0] - 2.0 * CELL_SIZE,
+            i.position[1] + 3.0 * CELL_SIZE,
+        );
+        let q = usize::from(y >= half) * 2 + usize::from(x >= half);
+        spots[q].insert(((x % half) as i32, (y % half) as i32));
+    }
+    for (a, b) in [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)] {
+        let same = spots[a].intersection(&spots[b]).count() as f32 / spots[a].len() as f32;
+        assert!((same - 0.5).abs() < 0.05, "{a} {b}: {same}");
+    }
+}
+
 #[test]
 fn placement_is_deterministic_and_differs_between_cells() {
     let g = [grass(100, data(40))];
@@ -509,10 +554,9 @@ fn a_point_with_any_share_grows_all_its_grass() {
         }
         cell.instances.len()
     };
-    assert_eq!(
-        [count(1.0), count(0.5), count(0.01), count(0.0)],
-        [36, 36, 36, 0]
-    );
+    assert_eq!([1.0, 0.5, 0.01].map(count), [36; 3]);
+    // What is left over from rounding is no share.
+    assert_eq!([0.000_5, 0.0].map(count), [0; 2]);
 }
 
 /// The base grows wherever the layers leave it anything, but not for a
