@@ -1,6 +1,5 @@
-// Landscape grass. The `PointLight`/`Frame` declarations, `apply_fog` and
-// `ambient_light` are taken from shader.wgsl at build time (see
-// `grass_shader_source`).
+// Landscape grass. The `PointLight`/`Frame` declarations and `apply_fog` are
+// taken from shader.wgsl at build time (see `grass_shader_source`).
 //
 // One draw per grass model and cell, instanced: an instance is a root
 // position, a yaw about its up axis (the ground normal for grass that fits
@@ -38,7 +37,6 @@ const GRASS_AMBIENT: f32 = 1.2;
 
 struct GrassIn {
     @location(0) position: vec3<f32>,
-    @location(1) normal: vec3<f32>,
     @location(2) tangent: vec4<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) color: vec4<f32>,

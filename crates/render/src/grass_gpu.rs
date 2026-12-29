@@ -350,7 +350,8 @@ impl Renderer {
         let mut shapes = Vec::new();
         let mut textures = Vec::new();
         for s in &model.shapes {
-            // Model-root space, so one instance transform places every shape.
+            // Model-root space, so one instance transform places every shape. The
+            // normals stay in the shape's own: the shader does not read them.
             let vertices: Vec<Vertex> = s
                 .mesh
                 .vertices

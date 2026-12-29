@@ -238,6 +238,28 @@ fn grass_is_lit_with_at_most_its_own_colour() {
     near(plant.seen(&light), all.min(Vec3::ONE) * 0.5);
 }
 
+/// The sun counts by the slope the plant stands on, and one below it takes no
+/// light away.
+#[test]
+#[ignore = "needs a GPU"]
+fn grass_takes_the_sun_of_its_slope() {
+    let light = |to_sun: Vec3| Lighting {
+        sun_direction: -to_sun,
+        sun_color: Vec3::splat(2.5),
+        ambient: Vec3::splat(0.2),
+        ..Lighting::default()
+    };
+    let shade = Vec3::splat(0.2) * sky_render::grass::GRASS_AMBIENT;
+    let full = shade + 2.5 * sky_render::grass::GRASS_SUN;
+    let leaning = Plant {
+        up: [0.6, 0.0, 0.8],
+        ..Plant::new([0.0, 0.0, 1.0])
+    };
+    near(leaning.seen(&light(Vec3::new(0.6, 0.0, 0.8))), full);
+    let level = Plant::new([0.0, 0.0, 1.0]);
+    near(level.seen(&light(Vec3::NEG_Z)), shade);
+}
+
 /// A square of `size` around `at` spanned by `u` and `v`.
 fn card(at: Vec3, u: Vec3, v: Vec3) -> PackedMesh {
     let n = u.cross(v).normalize();
