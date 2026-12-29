@@ -238,3 +238,132 @@ fn a_blade_takes_the_ambient_of_its_own_normal() {
     };
     takes(&node, Vec3::Y);
 }
+
+/// A square of `size` around `at` spanned by `u` and `v`.
+fn card(at: Vec3, u: Vec3, v: Vec3) -> PackedMesh {
+    let n = u.cross(v).normalize();
+    let corner = |a: f32, b: f32| Vertex {
+        position: (at + u * a + v * b).to_array(),
+        normal: n.to_array(),
+        tangent: [1.0, 0.0, 0.0, 1.0],
+        uv: [0.0, 0.0],
+        color: [255; 4],
+    };
+    PackedMesh {
+        vertices: vec![
+            corner(-1.0, -1.0),
+            corner(1.0, -1.0),
+            corner(1.0, 1.0),
+            corner(-1.0, 1.0),
+        ],
+        indices: Indices::new([0, 1, 2, 0, 2, 3], 4),
+        bounds: None,
+        transform: Mat4::IDENTITY,
+    }
+}
+
+const WIDE: u32 = 256;
+
+/// The red along the middle column, from the top, of a floor that meets a
+/// wall 400 units ahead of the eye, with `extra` cards before it.
+fn corner(extra: &[PackedMesh], change: impl Fn(&mut Renderer, &mut Lighting)) -> Vec<u8> {
+    let gpu = pollster::block_on(Gpu::headless()).expect("gpu");
+    let mut r = Renderer::new(&gpu, Offscreen::FORMAT, ShadingSpace::Gamma);
+    let far = 4000.0;
+    let mut cards = vec![
+        card(Vec3::ZERO, Vec3::X * far, Vec3::Y * far),
+        card(Vec3::X * 400.0, Vec3::Y * far, Vec3::Z * far),
+    ];
+    cards.extend_from_slice(extra);
+    let material = r.add_material(&Material {
+        vertex_colors: true,
+        two_sided: true,
+        ..Material::default()
+    });
+    let opaque = cards
+        .iter()
+        .map(|m| Batch {
+            mesh: r.upload_mesh(m),
+            material,
+            instances: 0..1,
+            water: None,
+        })
+        .collect();
+    let plan = FramePlan {
+        instances: vec![InstanceRaw::new(Mat4::IDENTITY)],
+        opaque,
+        ..FramePlan::default()
+    };
+    let mut lighting = Lighting {
+        sun_color: Vec3::ZERO,
+        ambient: Vec3::splat(0.8),
+        ..Lighting::default()
+    };
+    change(&mut r, &mut lighting);
+    let camera = FlyCamera {
+        position: Vec3::new(0.0, 0.0, 100.0),
+        pitch: -0.25,
+        ..FlyCamera::default()
+    };
+    let target = Offscreen::new(&gpu.device, WIDE, WIDE, r.color_format());
+    let clear = wgpu::Color::BLACK;
+    r.render(&target.view, (WIDE, WIDE), &camera, &lighting, &plan, clear);
+    let px = target
+        .read_rgba8(&gpu.device, &gpu.queue)
+        .expect("readback");
+    (0..WIDE)
+        .map(|y| px[((y * WIDE + WIDE / 2) * 4) as usize])
+        .collect()
+}
+
+const PLAIN: u8 = 204;
+
+/// Where a floor meets a wall both are darker; open floor and open wall keep
+/// all their light, and turned off so does the corner.
+#[test]
+#[ignore = "needs a GPU"]
+fn a_corner_is_darker_and_open_ground_is_not() {
+    let line = corner(&[], |_, _| {});
+    let (dark, at) = line.iter().zip(0..).min().expect("pixels");
+    assert!((110..185).contains(dark), "the corner: {dark}");
+    let edge = at as usize;
+    assert!(line[edge - 60].abs_diff(PLAIN) <= 1, "the wall: {line:?}");
+    assert!(line[edge + 60].abs_diff(PLAIN) <= 1, "the floor: {line:?}");
+    let off = corner(&[], |r, _| r.set_occlusion_off(true));
+    assert!(off.iter().all(|v| v.abs_diff(PLAIN) <= 1), "{off:?}");
+}
+
+/// Something farther before the wall than the reach leaves no rim on it.
+#[test]
+#[ignore = "needs a GPU"]
+fn what_stands_well_before_a_wall_does_not_darken_it() {
+    let u = Vec3::Y * 200.0;
+    let before = |x: f32| card(Vec3::new(x, 0.0, 180.0), u, Vec3::Z * 20.0);
+    // Above the card there is only the wall.
+    let line = corner(&[before(250.0)], |_, _| {});
+    let edge = line.iter().zip(0..).min().expect("pixels").1 as usize;
+    let above = &line[..edge - 30];
+    assert!(above.iter().all(|v| v.abs_diff(PLAIN) <= 2), "{above:?}");
+    let near = corner(&[before(385.0)], |_, _| {});
+    let above = &near[..edge - 30];
+    assert!(above.iter().any(|v| *v < PLAIN - 10), "{above:?}");
+}
+
+/// The fog before a corner is not darkened with it.
+#[test]
+#[ignore = "needs a GPU"]
+fn thick_fog_hides_the_dark_of_a_corner() {
+    let fog = |_: &mut Renderer, l: &mut Lighting| {
+        l.fog = Some(sky_render::Fog {
+            near: 0.0,
+            far: 100.0,
+            near_color: Vec3::splat(0.5),
+            far_color: Vec3::splat(0.5),
+            power: 1.0,
+            max: 1.0,
+        });
+    };
+    let line = corner(&[], fog);
+    let edge = &line[..200];
+    assert!(edge.iter().all(|v| v.abs_diff(128) <= 1), "{edge:?}");
+}

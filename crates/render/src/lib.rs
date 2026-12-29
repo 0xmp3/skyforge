@@ -25,6 +25,7 @@ mod map_picture;
 pub mod material;
 pub mod mesh;
 pub mod model;
+pub mod occlusion;
 pub mod particles;
 pub mod pick;
 pub mod precipitation;
