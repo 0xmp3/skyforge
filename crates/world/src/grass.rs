@@ -13,9 +13,9 @@
 //!   [`GrassSettings::max_types_per_texture`] grasses (the original's
 //!   `iMaxGrassTypesPerTexure`, 2 by default). UNVERIFIED (which ones).
 //! * A candidate is kept with probability `density / 100` times the weight
-//!   of the grass's texture at the point (the layer opacities, each layer
-//!   covering the ones below; the landscape shader adds them up instead).
-//!   UNVERIFIED (the weight factor, and which of the two holds here).
+//!   of the grass's texture at the point, the share the landscape is drawn
+//!   with: a layer's opacity, and for the base what the layers leave of 1.
+//!   UNVERIFIED (the weight factor).
 //! * It moves by up to `position range` units on X and Y, gets a random
 //!   yaw, a scale of `1 ± height range` (all axes with "uniform scaling",
 //!   else Z only) and a brightness of `1 - u * color range`. UNVERIFIED
@@ -165,14 +165,39 @@ fn bilinear(grid: &[f32], n: usize, col: f32, row: f32) -> f32 {
     })
 }
 
-/// Height and unit normal of the landscape at cell-local `(x, y)`.
+/// Height of the landscape's triangle at `(col, row)`: the squares are split
+/// from south-west to north-east and the other way in turn, as they are drawn
+/// (`sky_render::terrain`).
+fn triangle_height(heights: &[f32], col: f32, row: f32) -> f32 {
+    let (c, r) = (
+        (col.floor() as usize).min(LAND_GRID - 2),
+        (row.floor() as usize).min(LAND_GRID - 2),
+    );
+    let (u, v) = (col - c as f32, row - r as f32);
+    let at = |r: usize, c: usize| heights[r * LAND_GRID + c];
+    let (sw, se, nw, ne) = (at(r, c), at(r, c + 1), at(r + 1, c), at(r + 1, c + 1));
+    if (r + c).is_multiple_of(2) {
+        if u >= v {
+            sw + (se - sw) * u + (ne - se) * v
+        } else {
+            sw + (ne - nw) * u + (nw - sw) * v
+        }
+    } else if u + v <= 1.0 {
+        sw + (se - sw) * u + (nw - sw) * v
+    } else {
+        ne + (nw - ne) * (1.0 - u) + (se - ne) * (1.0 - v)
+    }
+}
+
+/// Height and unit normal of the landscape at cell-local `(x, y)`: the height
+/// of the triangle that is drawn there, the normal smooth from one to the next.
 pub fn ground(heights: &[f32], x: f32, y: f32) -> (f32, [f32; 3]) {
     let max = (LAND_GRID - 1) as f32;
     let (col, row) = (
         (x / VERTEX_SPACING).clamp(0.0, max),
         (y / VERTEX_SPACING).clamp(0.0, max),
     );
-    let z = bilinear(heights, LAND_GRID, col, row);
+    let z = triangle_height(heights, col, row);
     // Central differences over one vertex spacing, one-sided at the cell's
     // edges.
     let (c0, c1) = ((col - 0.5).max(0.0), (col + 0.5).min(max));
@@ -213,16 +238,15 @@ pub fn water_ok(d: &GrassData, z: f32, water: Option<f32>) -> bool {
 }
 
 /// Weight of each texture of a quadrant at the alpha grid point
-/// `(col, row)` (fractional): index 0 the base, then the layers in order;
-/// later layers cover earlier ones by their opacity.
+/// `(col, row)` (fractional): index 0 the base, then the layers in order.
+/// They add up as the landscape is drawn (`sky_render::terrain`): a layer
+/// weighs its opacity, the base what they leave of 1.
 fn texture_weights(layers: &[TextureLayer], col: f32, row: f32, out: &mut Vec<f32>) {
     out.clear();
     out.push(1.0);
     for l in layers {
         let a = bilinear(&l.opacity, QUAD_GRID, col, row).clamp(0.0, 1.0);
-        for w in out.iter_mut() {
-            *w *= 1.0 - a;
-        }
+        out[0] = (out[0] - a).max(0.0);
         out.push(a);
     }
 }

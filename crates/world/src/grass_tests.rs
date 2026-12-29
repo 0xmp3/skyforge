@@ -461,3 +461,57 @@ fn a_worldspace_can_say_no_grass() {
     assert!(!world.worldspace_no_grass(gid(0x902)));
     assert!(!world.worldspace_no_grass(gid(0x999)), "no such record");
 }
+
+/// Shares add up as the ground is drawn: a layer keeps its own under another
+/// one, and the base gets what they leave of 1.
+#[test]
+fn layers_do_not_take_each_others_grass() {
+    let layer = |n: u16, a: f32| TextureLayer {
+        texture: tex(GlobalFormId::new(0, u32::from(n))),
+        layer: n,
+        opacity: vec![a; QUAD_GRID * QUAD_GRID],
+    };
+    let shares = |a: f32, b: f32| {
+        let mut out = Vec::new();
+        texture_weights(&[layer(1, a), layer(2, b)], 3.5, 7.25, &mut out);
+        out
+    };
+    assert_eq!(shares(1.0, 1.0), [0.0, 1.0, 1.0]);
+    assert_eq!(shares(0.5, 0.25), [0.25, 0.5, 0.25]);
+    assert_eq!(shares(0.75, 0.75), [0.0, 0.75, 0.75]);
+}
+
+/// Grass stands on the triangles that are drawn, whose diagonals alternate.
+#[test]
+fn grass_stands_on_the_drawn_triangles() {
+    // Corners south-west, south-east, north-west and north-east of a square.
+    let square = |col: usize, corners: [f32; 4]| {
+        let mut h = vec![0.0; LAND_GRID * LAND_GRID];
+        for (i, z) in corners.into_iter().enumerate() {
+            h[(4 + i / 2) * LAND_GRID + col + i % 2] = z;
+        }
+        move |x: f32, y: f32| {
+            let at = |v: f32, n: f32| (n + v) * VERTEX_SPACING;
+            ground(&h, at(x, col as f32), at(y, 4.0)).0
+        }
+    };
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a}, not {b}");
+    // Split from south-west to north-east: a ridge along it.
+    let even = square(4, [80.0, 0.0, 0.0, 80.0]);
+    near(even(0.5, 0.5), 80.0);
+    near(even(0.75, 0.25), 40.0);
+    near(even(0.25, 0.75), 40.0);
+    // Split the other way: the same corners make a valley.
+    let odd = square(5, [80.0, 0.0, 0.0, 80.0]);
+    near(odd(0.5, 0.5), 0.0);
+    near(odd(0.25, 0.25), 40.0);
+    near(odd(0.75, 0.75), 40.0);
+    // Corners of four heights are met in both.
+    for col in [4, 5] {
+        let z = square(col, [10.0, 20.0, 30.0, 40.0]);
+        near(z(0.0, 0.0), 10.0);
+        near(z(0.999_99, 0.0), 20.0);
+        near(z(0.0, 0.999_99), 30.0);
+        near(z(0.999_99, 0.999_99), 40.0);
+    }
+}
