@@ -285,11 +285,12 @@ pub fn shaken(mut camera: FlyCamera, shake: Option<CameraShake>) -> FlyCamera {
 }
 
 /// When the eye takes a view's brightness over at once instead of adapting to
-/// it ([`sky_render::Renderer::set_eye_step`]): in a new space, and after a
-/// black frame. The brightness it had is another place's, or nothing's.
+/// it ([`sky_render::Renderer::set_eye_step`]): in a new space, and as long as
+/// a fade darkens the picture. The brightness it had is another place's, or
+/// the fade's, which is over long before the eye would have adapted.
 #[derive(Debug, Clone, Default)]
 pub struct EyeAdaptation {
-    /// The space of the last frame seen; `None` when that one was black.
+    /// The space of the last frame; `None` when that one was faded.
     seen: Option<crate::travel::SpaceKey>,
 }
 
@@ -303,7 +304,7 @@ impl EyeAdaptation {
         seconds: f32,
     ) -> Option<f32> {
         let same = space.is_some() && space == self.seen;
-        self.seen = space.filter(|_| fade < 1.0);
+        self.seen = space.filter(|_| fade <= 0.0);
         same.then_some(seconds)
     }
 }
@@ -473,22 +474,32 @@ mod tests {
         assert_eq!(v.zoom, 0.5);
     }
 
-    /// Through a door that needs no black frame, out of a black one and in a
-    /// first frame the eye starts anew; else it adapts.
+    /// Through a door without a fade, in a first frame, and as long as a fade
+    /// darkens the picture the eye starts anew; else it adapts.
     #[test]
-    fn the_eye_starts_anew_in_a_new_space_and_after_black() {
+    fn the_eye_starts_anew_in_a_new_space_and_while_the_frame_fades() {
         use crate::travel::SpaceKey;
         let id = |n| sky_loadorder::GlobalFormId::new(0, n);
         let (road, inn) = (SpaceKey::Exterior(id(1)), SpaceKey::Interior(id(1)));
         let mut eye = EyeAdaptation::default();
         assert_eq!(eye.step(Some(road), 0.0, 0.01), None);
-        assert_eq!(eye.step(Some(road), 0.9, 0.02), Some(0.02));
+        assert_eq!(eye.step(Some(road), 0.0, 0.02), Some(0.02));
+        // A destination that was ready: no fade.
         assert_eq!(eye.step(Some(inn), 0.0, 0.01), None);
         assert_eq!(eye.step(Some(inn), 0.0, 0.01), Some(0.01));
-        // Black: whatever that frame's step is, the next starts anew.
-        eye.step(Some(inn), 1.0, 0.01);
-        assert_eq!(eye.step(Some(inn), 0.5, 0.01), None);
-        assert_eq!(eye.step(Some(inn), 0.4, 0.01), Some(0.01));
+        // One that was not: the new space shows from a nearly black frame on,
+        // and the first clear one is the first with its brightness.
+        for (space, fade) in [
+            (inn, 0.1),
+            (inn, 1.0),
+            (road, 0.97),
+            (road, 0.5),
+            (road, 0.01),
+        ] {
+            eye.step(Some(space), fade, 0.01);
+        }
+        assert_eq!(eye.step(Some(road), 0.0, 0.01), None);
+        assert_eq!(eye.step(Some(road), 0.0, 0.01), Some(0.01));
         // No space: each frame stands for itself.
         assert_eq!(eye.step(None, 0.0, 0.01), None);
         assert_eq!(eye.step(None, 0.0, 0.01), None);

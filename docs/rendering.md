@@ -729,7 +729,7 @@ water the water's own goes first.
   `HNAM` eye adaptation speed and strength). Towards a weather without an image
   space the exposure fades out with the contrast. `--linear-lighting` frames are
   graded gamma-encoded here.
-  In another space, and after a black frame, the eye starts anew.
+  In another space, and as long as a fade darkens the frame, the eye starts anew.
 - **Indoors the same rule holds**, with the same exposure: in three photographs
   of the Bannered Mare (contrast 1.22, no mods, no volumetric light, no ambient
   occlusion) the mean error on twelve patches of rug, planks and furniture is 3.8
