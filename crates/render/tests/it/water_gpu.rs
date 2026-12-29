@@ -430,9 +430,19 @@ impl Eye {
         }
     }
 
-    /// The red above and below the horizon of a sky of `sky` over a ground
-    /// of `ground` (on the screen, 0..1), half the frame each.
+    /// The red above and below the horizon of [`frame`](Self::frame).
     fn see(&mut self, sky: f32, ground: f32, grade: ColorGrade) -> [u8; 2] {
+        let target = self.frame(sky, ground, grade);
+        let px = target
+            .read_rgba8(&self.gpu.device, &self.gpu.queue)
+            .expect("readback");
+        let at = |y: u32| px[((y * SIZE + SIZE / 2) * 4) as usize];
+        [at(SIZE / 8), at(SIZE * 7 / 8)]
+    }
+
+    /// A sky of `sky` over a ground of `ground` (on the screen, 0..1), half
+    /// the frame each.
+    fn frame(&mut self, sky: f32, ground: f32, grade: ColorGrade) -> Offscreen {
         let lighting = Lighting {
             sun_color: Vec3::ZERO,
             ambient: Vec3::splat(ground),
@@ -466,11 +476,7 @@ impl Eye {
         let target = Offscreen::new(&self.gpu.device, SIZE, SIZE, self.r.color_format());
         self.r
             .render(&target.view, (SIZE, SIZE), &camera, &lighting, &plan, clear);
-        let px = target
-            .read_rgba8(&self.gpu.device, &self.gpu.queue)
-            .expect("readback");
-        let at = |y: u32| px[((y * SIZE + SIZE / 2) * 4) as usize];
-        [at(SIZE / 8), at(SIZE * 7 / 8)]
+        target
     }
 }
 
@@ -516,6 +522,31 @@ fn with_an_exposure_contrast_scales_around_the_frames_mean() {
             }
         }
     }
+}
+
+/// However fast the frames come, the eye gets to a brighter view in the end.
+#[test]
+#[ignore = "needs a GPU"]
+fn the_eye_does_not_stop_short_at_high_frame_rates() {
+    let mut eye = Eye::new(ShadingSpace::Gamma);
+    let grade = ColorGrade {
+        contrast: 1.5,
+        ..ColorGrade::default()
+    };
+    // Six times the eye's time at a thousand frames a second.
+    eye.r
+        .set_eye_step(Some(sky_render::grade::EYE_SECONDS / 1000.0));
+    eye.see(0.2, 0.4, grade);
+    for _ in 0..6000 {
+        eye.frame(0.8, 0.4, grade);
+    }
+    let seen = ColorGrade {
+        exposure: Some(0.8),
+        ..grade
+    };
+    let want = seen.apply(Vec3::splat(0.4), 0.6).x;
+    let got = eye.see(0.8, 0.4, grade);
+    assert!(near([0, got[1]], [0.0, want]), "{got:?}, not {want}");
 }
 
 /// The eye takes a new view's brightness over with time: at first the old

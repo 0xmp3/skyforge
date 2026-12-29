@@ -23,17 +23,32 @@ pub(super) struct GradePass {
     mean_pipeline: wgpu::RenderPipeline,
     /// The brightness of the frame's patches.
     patches: wgpu::TextureView,
-    /// One pixel: the frame's mean brightness as the eye has it by now.
-    mean: wgpu::TextureView,
-    /// Whether `mean` holds the last frame's.
+    /// One pixel each: the frame's mean brightness as the eye has it by now,
+    /// and the one to draw the next into.
+    means: [wgpu::TextureView; 2],
+    /// Whether `means` holds the last frame's.
     adapted: bool,
 }
 
-const MEAN: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+/// Whole floats: in half ones the small steps of a fast frame rate round
+/// away, and the eye stops short of a brighter view.
+const MEAN: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 /// `PATCHES` in `grade.wgsl`.
 const PATCHES: (u32, u32) = (16, 9);
 
-/// Draws `entry`'s brightness over what is there, by the blend constant.
+/// A texture of brightnesses, which cannot be filtered.
+fn brightness_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        ..super::texture_entry(binding)
+    }
+}
+
+/// Draws `entry`'s brightness.
 fn mean_pipeline(
     device: &wgpu::Device,
     group: &wgpu::BindGroupLayout,
@@ -45,11 +60,6 @@ fn mean_pipeline(
         bind_group_layouts: &[Some(group)],
         immediate_size: 0,
     });
-    let share = wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::Constant,
-        dst_factor: wgpu::BlendFactor::OneMinusConstant,
-        operation: wgpu::BlendOperation::Add,
-    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("grade mean"),
         layout: Some(&layout),
@@ -68,10 +78,7 @@ fn mean_pipeline(
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: MEAN,
-                blend: Some(wgpu::BlendState {
-                    color: share,
-                    alpha: share,
-                }),
+                blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -86,14 +93,13 @@ impl GradePass {
         self.adapted = false;
     }
 
-    /// Takes the frame texture's mean over by `share` (0..1), all of it for
-    /// the first frame.
+    /// Draws the mean the eye has after this frame: `uniform.eye[3]` of the
+    /// frame texture's in the last one's.
     fn take_mean(
         &mut self,
         device: &wgpu::Device,
         enc: &mut wgpu::CommandEncoder,
         frame: &wgpu::TextureView,
-        share: f32,
     ) {
         let group = |layout, entries: &[wgpu::BindGroupEntry<'_>]| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -110,12 +116,7 @@ impl GradePass {
             binding: 0,
             resource: self.uniform.as_entire_binding(),
         };
-        let mut pass = |view, pipeline, group: &wgpu::BindGroup, share: Option<f32>| {
-            // Without a share, over nothing and wholly.
-            let load = match share {
-                Some(_) => wgpu::LoadOp::Load,
-                None => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-            };
+        let mut pass = |view, pipeline, group: &wgpu::BindGroup| {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("grade mean"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -123,7 +124,7 @@ impl GradePass {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load,
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -134,20 +135,16 @@ impl GradePass {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
-            let share = f64::from(share.unwrap_or(1.0).clamp(0.0, 1.0));
-            pass.set_blend_constant(wgpu::Color {
-                r: share,
-                g: share,
-                b: share,
-                a: share,
-            });
             pass.draw(0..3, 0..1);
         };
-        let of_frame = group(&self.patch_layout, &[uniform, texture(1, frame)]);
-        pass(&self.patches, &self.patch_pipeline, &of_frame, None);
-        let of_patches = group(&self.mean_layout, &[texture(2, &self.patches)]);
-        let share = self.adapted.then_some(share);
-        pass(&self.mean, &self.mean_pipeline, &of_patches, share);
+        let of_frame = group(&self.patch_layout, &[uniform.clone(), texture(1, frame)]);
+        pass(&self.patches, &self.patch_pipeline, &of_frame);
+        let [last, next] = &self.means;
+        let entries = [uniform, texture(2, &self.patches), texture(3, last)];
+        let of_patches = group(&self.mean_layout, &entries);
+        pass(next, &self.mean_pipeline, &of_patches);
+        // What was drawn is the last one from here on.
+        self.means.swap(0, 1);
         self.adapted = true;
     }
 
@@ -157,7 +154,7 @@ impl GradePass {
             entries: &[
                 super::uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
                 super::texture_entry(1),
-                super::texture_entry(2),
+                brightness_entry(2),
             ],
         });
         let read = |entries: &[wgpu::BindGroupLayoutEntry]| {
@@ -170,7 +167,11 @@ impl GradePass {
             super::uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
             super::texture_entry(1),
         ]);
-        let mean_layout = read(&[super::texture_entry(2)]);
+        let mean_layout = read(&[
+            super::uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
+            brightness_entry(2),
+            brightness_entry(3),
+        ]);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("grade"),
             bind_group_layouts: &[Some(&layout)],
@@ -209,7 +210,7 @@ impl GradePass {
             patch_layout,
             mean_layout,
             patches: brightness(PATCHES.0, PATCHES.1),
-            mean: brightness(1, 1),
+            means: [brightness(1, 1), brightness(1, 1)],
             adapted: false,
             layout,
             pipeline_layout,
@@ -297,9 +298,16 @@ impl GradePass {
             });
             self.pipeline = Some((p, format));
         }
-        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(uniform));
+        // All of the frame's mean when there is none before it.
+        let mut uniform = *uniform;
+        uniform.eye[3] = if self.adapted {
+            eye.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         if uniform.eye[1] > 0.5 {
-            self.take_mean(device, enc, &frame, eye);
+            self.take_mean(device, enc, &frame);
         } else {
             self.forget_mean();
         }
@@ -320,7 +328,7 @@ impl GradePass {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&self.mean),
+                    resource: wgpu::BindingResource::TextureView(&self.means[0]),
                 },
             ],
         });

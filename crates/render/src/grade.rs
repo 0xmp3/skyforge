@@ -214,7 +214,8 @@ pub(crate) struct GradeUniform {
     /// rgb fade colour in the shading space, a its share.
     pub fade: [f32; 4],
     /// x: exposure, y: 1 when contrast scales around the frame's mean, z: 1
-    /// when the frame is linear and graded gamma-encoded.
+    /// when the frame is linear and graded gamma-encoded, w: how much of the
+    /// frame's mean the eye takes over (the pass sets it).
     pub eye: [f32; 4],
 }
 

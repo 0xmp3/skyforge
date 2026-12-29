@@ -10,7 +10,8 @@ struct Grade {
     // rgb fade colour, a its share.
     fade: vec4<f32>,
     // x: exposure, y: 1 when contrast scales around the frame's mean, z: 1
-    // when the frame is linear and graded gamma-encoded.
+    // when the frame is linear and graded gamma-encoded, w: how much of this
+    // frame's mean the eye takes over.
     eye: vec4<f32>,
 };
 
@@ -19,6 +20,8 @@ struct Grade {
 // The brightness of the patches for `fs_mean`; for `fs_grade` one pixel, the
 // frame's mean as the eye has it by now.
 @group(0) @binding(2) var t_mean: texture_2d<f32>;
+// The mean the eye had in the last frame.
+@group(0) @binding(3) var t_last: texture_2d<f32>;
 
 const LUMINANCE: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
 // Pixels looked at for the frame's mean brightness: a grid of PATCH×PATCH in
@@ -69,7 +72,7 @@ fn vs_grade(@builtin(vertex_index) i: u32) -> GradeOut {
     return o;
 }
 
-// Blended into the one pixel by how much the eye takes over.
+// The mean the eye has after this frame.
 @fragment
 fn fs_mean() -> @location(0) vec4<f32> {
     var sum = 0.0;
@@ -78,7 +81,9 @@ fn fs_mean() -> @location(0) vec4<f32> {
             sum += textureLoad(t_mean, vec2<u32>(x, y), 0).r;
         }
     }
-    return vec4<f32>(sum / f32(PATCHES.x * PATCHES.y), 0.0, 0.0, 1.0);
+    let mean = sum / f32(PATCHES.x * PATCHES.y);
+    let last = textureLoad(t_last, vec2<i32>(0), 0).r;
+    return vec4<f32>(mix(last, mean, grade.eye.w), 0.0, 0.0, 1.0);
 }
 
 // What contrast scales around: the saturation keeps the mean, the tint
