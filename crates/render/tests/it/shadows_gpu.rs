@@ -427,6 +427,7 @@ fn every_kind_of_ground_is_shaded() {
             model_space_normals: false,
             alpha_test: None,
             two_sided: false,
+            clamp: [wgpu::AddressMode::ClampToEdge; 2],
             clip_loaded: false,
             bounds: big,
         });
