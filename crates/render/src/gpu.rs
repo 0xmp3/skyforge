@@ -1699,6 +1699,17 @@ impl Renderer {
         clear: wgpu::Color,
     ) {
         let aspect = w as f32 / h.max(1) as f32;
+        // Without the places' image spaces the sun has no scale either.
+        let unscaled;
+        let lighting = if self.place_grade_off {
+            unscaled = Lighting {
+                sun_scale: 1.0,
+                ..lighting.clone()
+            };
+            &unscaled
+        } else {
+            lighting
+        };
         // The eye under water: the water's under-water fog replaces the
         // frame's, the frame clears to its far colour, the water's image
         // space grades the result, and the related waters follow.

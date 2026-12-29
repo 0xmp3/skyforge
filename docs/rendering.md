@@ -510,7 +510,7 @@ surface; with several, the lowest one over the eye):
   2.8 in clear weather) where it lights surfaces. Measured on photographs of the
   original without its volumetric light: a roof in full sun at 11:00 is 150, 150,
   120 there, 144, 149, 128 with the scale and 82, 95, 87 without.
-  TODO(unverified): the water's body and precipitation take the plain colour;
+  TODO(unverified): the water, its glint and precipitation take the plain colour;
   interiors' image spaces have a scale too, not compared yet.
 - **The surface from below.** What is above shows through the circle of
   refraction (Snell's window, index 1.33), the fogged depths are mirrored
@@ -558,8 +558,8 @@ water the water's own goes first.
   original scales it around (TODO(unverified), #421), and around the 0.5
   the pass uses for water and modifiers the vanilla contrasts (1 to 2)
   turn nights outdoors black.
-- **Not drawn.** The `HNAM` HDR values (eye adaptation, bloom, white,
-  sunlight and sky scale) and depth of field. The world map and a menu's own
+- **Not drawn.** The other `HNAM` HDR values (eye adaptation, bloom, white,
+  sky scale) and depth of field. The world map and a menu's own
   scene are drawn without any of it. `--no-image-space` leaves the places'
   out, to compare.
 

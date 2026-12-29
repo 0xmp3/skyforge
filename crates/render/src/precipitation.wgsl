@@ -126,5 +126,5 @@ fn fs_precip(in: PrecipOut) -> @location(0) vec4<f32> {
 
 // The sun's own colour, without the scale it lights surfaces with.
 fn sun_unscaled() -> vec3<f32> {
-    return frame.sun_color.rgb / max(frame.sun_color.w, 1e-3);
+    return frame.sun_color.rgb / frame.sun_color.w;
 }

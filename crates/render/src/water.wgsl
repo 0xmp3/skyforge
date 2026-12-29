@@ -335,7 +335,7 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
     let h = normalize(v + to_sun);
     let spec_power = max(water.sky_upper.w, 1.0);
     let sun_up = smoothstep(0.0, 0.15, to_sun.z);
-    let spec = frame.sun_color.rgb * pow(max(dot(n, h), 0.0), spec_power)
+    let spec = sun_unscaled() * pow(max(dot(n, h), 0.0), spec_power)
         * water.params.y * sun_up * shore * at_depth(water.depth.w, depth);
 
     // What the water adds over the scene (premultiplied by its coverage
@@ -386,5 +386,5 @@ fn fs_blit(in: BlitOut) -> @location(0) vec4<f32> {
 
 // The sun's own colour, without the scale it lights surfaces with.
 fn sun_unscaled() -> vec3<f32> {
-    return frame.sun_color.rgb / max(frame.sun_color.w, 1e-3);
+    return frame.sun_color.rgb / frame.sun_color.w;
 }
