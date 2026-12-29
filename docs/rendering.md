@@ -100,6 +100,20 @@ from one without grass: with the share the correlation is 0.74 and 0.48, with it
 square 0.68 and 0.32, its fourth power 0.55 and 0.14, only above half 0.64 and none,
 half the density 0.68 and 0.42.
 
+A plant is turned by up to half a circle clockwise, not any way round. The original
+puts the same plants in the same places every time, so the model was laid over
+photographs of Riverwood's field without mods (11:00 and 14:00, their mean) with every
+place, turn and size, one plant blade for blade (correlation 0.46, the next turn 0.18).
+Of 13 plants of field grass with a score above 0.17, 12 are turned by 20 to 150 degrees
+clockwise, and so is the one plant of the kind with flowers that came out clearly. The
+thirteenth, one of the weakest, is at 235. Above 0.2 all lie inside. Turned any way
+round, 12 of 13 would lie within some 130 degrees about once in 800 times. The plants
+stand on the ground and are 0.6 to 1.3 times the model's size (the record says 0.62 to
+1.38). In the mirrored photograph the search finds nothing above 0.17. It does not see
+every turn equally well: in this engine's own picture, turned any way round, it found
+only 2 of 23 plants, both outside the range (258 and 268 degrees clockwise) and both
+named right. TODO(unverified): the ends of the range, and that it holds for other grass.
+
 A blade is not lit like the ground it stands on. It takes 1.2 times the mean of the
 ambient light from the six sides and 0.2 of the sunlight that falls on the ground,
 together at most 1 in each colour, whatever way it faces. Measured on field grass in 17

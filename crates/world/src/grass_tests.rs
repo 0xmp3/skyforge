@@ -559,3 +559,18 @@ fn grass_stands_on_the_drawn_triangles() {
         near(z(0.999_99, 0.999_99), 40.0);
     }
 }
+
+/// Measured in the original: plants turn up to half a circle, clockwise, and
+/// make use of all of it.
+#[test]
+fn plants_turn_up_to_half_a_circle_clockwise() {
+    let cell = place(&land(0.0), None, &[grass(100, data(50))], &[]);
+    let mut turns: Vec<f32> = cell.instances.iter().map(|i| i.yaw.to_degrees()).collect();
+    turns.sort_by(f32::total_cmp);
+    assert!(turns.len() > 1000);
+    assert!(turns[0] > -180.0 && turns[0] < -178.0, "{}", turns[0]);
+    let last = turns[turns.len() - 1];
+    assert!(last <= 0.0 && last > -2.0, "{last}");
+    let middle = turns[turns.len() / 2];
+    assert!((middle + 90.0).abs() < 5.0, "{middle}");
+}
