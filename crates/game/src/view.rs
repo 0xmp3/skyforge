@@ -25,6 +25,13 @@
 //!
 //! # Field of view
 //!
+//! The world is drawn with `fDefaultWorldFOV` (65 by default), read from
+//! the load order's settings or, over them, the ini's `[Display]`. Measured
+//! against the original at 1920x1080 in Riverwood: read as the horizontal
+//! angle of a 4:3 screen, which is 51.1 degrees high, houses, fences and
+//! trees stand at the same pixels. TODO(unverified): which angle holds on
+//! screens of another shape than 16:9.
+//!
 //! The view model (the first person arms and what they hold) is drawn
 //! with its own field of view, `fDefault1stPersonFOV` (the game's
 //! `Skyrim.ini` setting; 80 by default), in its own depth range so it
@@ -34,7 +41,7 @@
 //! Unverified: the settings' defaults when the load order sets none (the
 //! community's `Skyrim.ini` defaults); the pivot height; which way each
 //! over-the-shoulder offset goes; a ray where the game sweeps a sphere;
-//! the 4:3 reading of the field of view.
+//! the 4:3 reading of the view model's field of view.
 
 use glam::Vec3;
 use sky_render::FlyCamera;
@@ -48,6 +55,10 @@ pub const WALL_MARGIN: f32 = 12.0;
 /// The view model's field of view when nothing sets it: the game's
 /// `fDefault1stPersonFOV` default (degrees, horizontal at 4:3).
 pub const DEFAULT_VIEW_MODEL_FOV: f32 = 80.0;
+
+/// The world's field of view when nothing sets it: the game's
+/// `fDefaultWorldFOV` default (degrees, horizontal at 4:3).
+pub const DEFAULT_WORLD_FOV: f32 = 65.0;
 
 /// The third-person camera's settings (see the module docs).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,6 +76,8 @@ pub struct CameraSettings {
     pub zoom_step: f32,
     /// `fDefault1stPersonFOV` (degrees, horizontal at 4:3).
     pub view_model_fov: f32,
+    /// `fDefaultWorldFOV` (degrees, horizontal at 4:3).
+    pub world_fov: f32,
 }
 
 impl Default for CameraSettings {
@@ -77,12 +90,13 @@ impl Default for CameraSettings {
             max_distance: 600.0,
             zoom_step: 0.075,
             view_model_fov: DEFAULT_VIEW_MODEL_FOV,
+            world_fov: DEFAULT_WORLD_FOV,
         }
     }
 }
 
 /// The settings [`CameraSettings`] reads, in its field order.
-pub const SETTING_NAMES: [&str; 9] = [
+pub const SETTING_NAMES: [&str; 10] = [
     "fOverShoulderPosX",
     "fOverShoulderPosZ",
     "fOverShoulderCombatPosX",
@@ -92,6 +106,7 @@ pub const SETTING_NAMES: [&str; 9] = [
     "fVanityModeMaxDist",
     "fMouseWheelZoomIncrement",
     "fDefault1stPersonFOV",
+    "fDefaultWorldFOV",
 ];
 
 impl CameraSettings {
@@ -115,6 +130,7 @@ impl CameraSettings {
             max_distance: v(6, d.max_distance).max(min_distance),
             zoom_step: v(7, d.zoom_step).abs().max(1e-3),
             view_model_fov: v(8, d.view_model_fov).clamp(20.0, 150.0),
+            world_fov: v(9, d.world_fov).clamp(20.0, 150.0),
         }
     }
 
@@ -128,6 +144,16 @@ impl CameraSettings {
     pub fn distance(&self, zoom: f32) -> f32 {
         self.min_distance + zoom.clamp(0.0, 1.0) * (self.max_distance - self.min_distance)
     }
+}
+
+/// The `[Display] fDefaultWorldFOV` of an ini's text.
+pub fn world_fov_from_ini(text: &str) -> Option<f32> {
+    let values = crate::settings::ini_values(text);
+    let v = values
+        .get("display/fdefaultworldfov")?
+        .parse::<f32>()
+        .ok()?;
+    v.is_finite().then(|| v.clamp(20.0, 150.0))
 }
 
 /// The vertical field of view (radians) of a game field of view
@@ -362,6 +388,15 @@ mod tests {
     }
 
     #[test]
+    fn the_ini_may_set_the_worlds_field_of_view() {
+        let of = world_fov_from_ini;
+        assert_eq!(of("[Display]\r\nfDefaultWorldFOV=85.0000\r\n"), Some(85.0));
+        assert_eq!(of("[General]\nfDefaultWorldFOV=85\n"), None);
+        assert_eq!(of("[Display]\nfDefaultWorldFOV=nan\n"), None);
+        assert_eq!(of("[Display]\nfDefaultWorldFOV=-4\n"), Some(20.0));
+    }
+
+    #[test]
     fn settings_fall_back_to_the_defaults() {
         let d = CameraSettings::default();
         assert_eq!(CameraSettings::from_values(&[]), d);
@@ -373,6 +408,11 @@ mod tests {
         assert_eq!((s.min_distance, s.max_distance), (100.0, 100.0));
         assert_eq!(s.view_model_fov, 90.0);
         assert_eq!(s.distance(0.5), 100.0);
+        assert_eq!(s.world_fov, 65.0);
+        values[9] = Some(1e9);
+        assert_eq!(CameraSettings::from_values(&values).world_fov, 150.0);
+        // 65 horizontal at 4:3 is about 51.1 vertical.
+        assert!((vertical_fov(DEFAULT_WORLD_FOV).to_degrees() - 51.08).abs() < 0.01);
         // 90 horizontal at 4:3 is about 73.7 vertical.
         assert!((vertical_fov(90.0).to_degrees() - 73.74).abs() < 0.01);
     }

@@ -122,7 +122,7 @@ pub struct Turning {
 /// models' `Book Root` sits.
 pub const BOOK_SPINE: Vec3 = Vec3::new(-8.7, 0.0, 0.0);
 /// How far before the eye the book is drawn, and its scale there.
-pub const VIEW_DISTANCE: f32 = 30.0;
+pub const VIEW_DISTANCE: f32 = 40.0;
 pub const VIEW_SCALE: f32 = 1.0;
 
 /// What the book menu shows of a book.

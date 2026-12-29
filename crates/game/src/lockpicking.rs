@@ -77,7 +77,7 @@ pub const PICK_MODEL: &str = "meshes\\interface\\lockpicking\\lockpick01.nif";
 pub const LOCK_DRAW_KEY: u64 = 0xFFFF_FFF0_0000_0001;
 pub const PICK_DRAW_KEY: u64 = 0xFFFF_FFF0_0000_0002;
 /// How far before the eye the keyhole is, and the models' scale there.
-pub const VIEW_DISTANCE: f32 = 12.0;
+pub const VIEW_DISTANCE: f32 = 16.0;
 pub const VIEW_SCALE: f32 = 0.07;
 /// How far from the eye the game stands the lock, in the models' units:
 /// `fLockPositionYWide` -1300 in `[Interface]` (STEP, "Guide:Skyrim

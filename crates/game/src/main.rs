@@ -1959,6 +1959,9 @@ fn session_config(
         fly: args.fly,
         third_person: args.third_person,
         camera_zoom: args.camera_zoom,
+        world_fov: ini_text
+            .as_deref()
+            .and_then(sky_game::view::world_fov_from_ini),
         controls,
         settings,
         lod: !args.no_lod,
