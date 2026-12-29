@@ -782,6 +782,12 @@ each group of them is ready. These switches do not dissolve: an old block
 goes as the new one comes. A change of worldspace LOD (an interior too)
 drops the stream and both sets.
 
+**Textures.** The close object LOD of mountains wears a tiling rock texture, its
+coordinates many units outside 0 to 1. It repeats where the shape's
+`TexClampMode` says so, as all 612 such shapes of Tamriel's 717 vanilla `.bto`
+files do. The terrain's blocks are always clamped: their edges must not take in
+the far side.
+
 **Generated LOD.** xLODGen and DynDOLOD write the same files as loose files,
 and the VFS lets loose files override the archives. A broken file is
 reported as a failure of its block and skipped. A tree of a type missing

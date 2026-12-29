@@ -626,3 +626,39 @@ fn a_cell_waits_for_its_models_and_stops_waiting() {
         t0.elapsed()
     );
 }
+
+/// The rock that repeats over Tamriel's distant mountains says so in its
+/// files: hardly a shape goes far outside its texture and clamps it.
+#[test]
+#[ignore = "needs SKYRIM_DATA"]
+fn distant_rock_that_repeats_says_so() {
+    let setup = open_worldspace(&data_dir(), None, None, "Tamriel", (5, -3)).expect("open");
+    let paths: Vec<String> = (setup.vfs)
+        .list("meshes/terrain/tamriel/objects/")
+        .filter(|p| p.ends_with(".bto"))
+        .map(str::to_owned)
+        .collect();
+    let (mut repeating, mut clamped, mut inside) = (0, 0, 0);
+    for p in &paths {
+        let name: Vec<i32> = p.split('.').filter_map(|n| n.parse().ok()).collect();
+        let [level, x, y] = name[..] else { continue };
+        let bytes = setup.vfs.read(p).expect(p);
+        let m = parse_lod(&bytes, LodKind::Objects, LodBlock::new(level as u32, x, y)).expect(p);
+        for s in &m.shapes {
+            let past =
+                |i: usize| (s.mesh.vertices.iter()).any(|v| !(-0.1..=1.1).contains(&v.uv[i]));
+            if !past(0) && !past(1) {
+                inside += 1;
+            } else if (0..2).all(|i| !past(i) || s.clamp[i] == wgpu::AddressMode::Repeat) {
+                repeating += 1;
+            } else {
+                clamped += 1;
+            }
+        }
+    }
+    println!(
+        "{} files: {inside} shapes inside their texture, {repeating} repeat, {clamped} clamp",
+        paths.len()
+    );
+    assert!(repeating > 100 && clamped * 100 <= repeating);
+}

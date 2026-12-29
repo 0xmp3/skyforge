@@ -559,6 +559,7 @@ fn lod_wearing(vfs: &Vfs, model: &str) -> sky_render::lod::LodMesh {
         model_space_normals: false,
         alpha_test: None,
         two_sided: false,
+        clamp: s.material.clamp,
         clip_loaded: false,
     });
     LodMesh {
