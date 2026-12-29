@@ -179,6 +179,7 @@ ini.
 | `--no-lod` | Nothing is drawn beyond the loaded cells |
 | `--no-grass` | No grass on the landscape |
 | `--no-shadows` | No shadows of the sun |
+| `--no-occlusion` | No darkening of corners (`bSAOEnable=0`) |
 | `--no-air-light` | No light in the air (`bVolumetricLightingEnable=0`) |
 | `--no-audio` | No sound device. Sound is still mixed, into nothing |
 | `--no-ui` | No HUD or menus. Notifications and message boxes are logged |

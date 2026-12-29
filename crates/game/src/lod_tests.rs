@@ -713,3 +713,10 @@ fn the_light_in_the_air_can_be_turned_off_in_the_inis() {
     assert!(!of("[Display]\r\nbVolumetricLightingEnable=0\r\n"));
     assert!(of("") && of("[Display]\nbVolumetricLightingEnable=x\n"));
 }
+
+#[test]
+fn the_ambient_occlusion_can_be_turned_off_in_the_inis() {
+    let of = |text: &str| ViewDistances::from_ini(text).occlusion;
+    assert!(of("") && of("[Display]\nbSAOEnable=1\n"));
+    assert!(!of("[Display]\r\nbSAOEnable=0\r\n"));
+}

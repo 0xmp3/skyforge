@@ -165,6 +165,8 @@ pub struct ViewDistances {
     pub shadows: sky_render::ShadowSettings,
     /// `[Display] bVolumetricLightingEnable`.
     pub air_light: bool,
+    /// `[Display] bSAOEnable`.
+    pub occlusion: bool,
 }
 
 impl Default for ViewDistances {
@@ -176,6 +178,7 @@ impl Default for ViewDistances {
             grass_fade: sky_render::grass::DEFAULT_GRASS_FADE_START,
             shadows: sky_render::ShadowSettings::default(),
             air_light: true,
+            occlusion: true,
         }
     }
 }
@@ -218,6 +221,7 @@ impl ViewDistances {
                 first: read("display/ffirstslicedistance", d.shadows.first, 20_000.0),
             },
             air_light: read("display/bvolumetriclightingenable", 1.0, 1.0) != 0.0,
+            occlusion: read("display/bsaoenable", 1.0, 1.0) != 0.0,
         }
     }
 

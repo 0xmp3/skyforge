@@ -26,6 +26,8 @@ mod grade_pass;
 mod grass_pass;
 #[path = "lod_gpu.rs"]
 mod lod_pass;
+#[path = "occlusion_gpu.rs"]
+mod occlusion_pass;
 #[path = "precipitation_gpu.rs"]
 mod precipitation_pass;
 #[path = "screen_blood_gpu.rs"]
@@ -201,6 +203,10 @@ pub struct Renderer {
     eye_step: Option<f32>,
     /// Light in the air, over the drawn world.
     air_light: air_light_pass::AirLightPass,
+    /// [`Renderer::set_occlusion_off`].
+    occlusion_off: bool,
+    /// Ambient occlusion, over the opaque world.
+    occlusion: occlusion_pass::OcclusionPass,
     /// The world map is drawn ([`Renderer::set_map_view`]).
     map_view: bool,
     /// The local map's picture is being drawn: the land and what is
@@ -768,6 +774,7 @@ impl Renderer {
         let sky = sky_pass::SkyPass::new(&device, &frame_layout, color_format);
         let water = water_pass::WaterPass::new(&device, &frame_layout);
         let grade = grade_pass::GradePass::new(&device);
+        let occlusion = occlusion_pass::OcclusionPass::new(&device, &frame_layout, color_format);
         let air_light =
             air_light_pass::AirLightPass::new(&device, &frame_layout, color_format, shadowed);
         let lod = lod_pass::LodPass::new(&device, &frame_layout, &fallbacks.grey, shadowed);
@@ -804,6 +811,8 @@ impl Renderer {
             air_light_off: false,
             eye_step: None,
             air_light,
+            occlusion_off: false,
+            occlusion,
             map_view: false,
             plain: false,
             local_map: None,
@@ -865,6 +874,11 @@ impl Renderer {
     /// `None`, each frame stands for itself.
     pub fn set_eye_step(&mut self, seconds: Option<f32>) {
         self.eye_step = seconds;
+    }
+
+    /// Leaves out the ambient occlusion (`bSAOEnable=0`).
+    pub fn set_occlusion_off(&mut self, off: bool) {
+        self.occlusion_off = off;
     }
 
     /// Leaves out the light in the air (`bVolumetricLightingEnable=0`).
@@ -1921,6 +1935,9 @@ impl Renderer {
         let final_target = target;
         let target = grade_view.as_ref().unwrap_or(final_target);
         let main_target = scene_view.as_ref().unwrap_or(target);
+        // Corners are darkened over what is opaque: the rest comes after.
+        let occluded = world && !self.occlusion_off;
+        let later = scene_view.is_some() || occluded;
         let depth = self.depth_view(w, h);
         let mut enc = self
             .device
@@ -1974,13 +1991,25 @@ impl Renderer {
             if world {
                 self.grass.draw(&mut pass);
             }
-            if scene_view.is_none() {
+            if !later {
                 pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
                 self.draw_batches(&mut pass, &plan.blended);
                 if world {
                     self.precipitation.draw(&mut pass);
                 }
             }
+        }
+        if occluded {
+            self.occlusion.draw(
+                &self.device,
+                &self.queue,
+                &mut enc,
+                &self.frame_group,
+                main_target,
+                &depth,
+                (w, h),
+                &crate::occlusion::OcclusionUniform::new(camera, aspect),
+            );
         }
         if scene_view.is_some() {
             // A second pass so the depth buffer and the scene can be
@@ -2009,9 +2038,10 @@ impl Renderer {
             pass.set_bind_group(0, &self.frame_group, &[]);
             self.draw_water(&mut pass, &depth, &water_frame, &self.instance_buffer);
         }
-        if scene_view.is_some() {
+        if later {
             // Blended surfaces and precipitation after the water, so the
-            // water does not cover those in front of it (#115). The
+            // water does not cover those in front of it (#115), and after the
+            // occlusion, which is not theirs. The
             // water's depth goes in first: the ones under it stay hidden
             // (the refraction samples the opaque scene only).
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2038,7 +2068,9 @@ impl Renderer {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.frame_group, &[]);
-            self.draw_water_depth(&mut pass, &water_frame, &self.instance_buffer);
+            if scene_view.is_some() {
+                self.draw_water_depth(&mut pass, &water_frame, &self.instance_buffer);
+            }
             pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
             self.draw_batches(&mut pass, &plan.blended);
             if world {
