@@ -744,8 +744,8 @@ fn an_interiors_lighting_carries_its_image_space() {
     // `WhiteRunIntIS`.
     for lighting in [&setup.lighting, &setup.interior.lighting] {
         let g = lighting.image_space.expect("graded");
-        // The record's contrast, 1.22, is not drawn (#421).
-        assert_eq!((g.saturation, g.contrast), (0.95, 1.0));
+        assert_eq!((g.saturation, g.contrast), (0.95, 1.22));
+        assert_eq!(g.exposure, Some(sky_render::grade::PLACE_EXPOSURE));
     }
 }
 

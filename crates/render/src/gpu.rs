@@ -870,7 +870,7 @@ impl Renderer {
     }
 
     /// The seconds since the last frame, over which the eye adapts to a
-    /// weather's frames ([`crate::grade::eye_share`]); without them, or
+    /// place's frames ([`crate::grade::eye_share`]); without them, or
     /// `None`, each frame stands for itself.
     pub fn set_eye_step(&mut self, seconds: Option<f32>) {
         self.eye_step = seconds;

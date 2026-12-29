@@ -911,6 +911,8 @@ struct App {
     redrawn: Option<Instant>,
     /// Milliseconds between the last redraws.
     frame_times: VecDeque<f32>,
+    /// When the eye adapts to what it sees.
+    eye: sky_game::view::EyeAdaptation,
     /// Milliseconds the last frames took to draw (`--no-vsync` only).
     render_times: VecDeque<f32>,
     /// `--no-vsync` off.
@@ -1521,9 +1523,6 @@ impl App {
             _ => self.started.elapsed().as_secs_f32(),
         };
         gfx.renderer.set_water_time(moving);
-        // `frame_step` has just put this frame's time there.
-        let since_last = self.frame_times.back().map_or(0.0, |ms| ms / 1000.0);
-        gfx.renderer.set_eye_step(Some(since_last));
         gfx.renderer.set_grass_frame(sky_render::GrassFrame {
             time: moving,
             fade_start: self.grass_fade,
@@ -1599,6 +1598,15 @@ impl App {
             }
             _ => return,
         };
+        // Only for a frame that is drawn. `frame_step` has just put this
+        // frame's time there.
+        let since_last = self.frame_times.back().map_or(0.0, |ms| ms / 1000.0);
+        let space = match &self.game {
+            Game::Playing(s) => Some(s.space()),
+            _ => None,
+        };
+        let step = self.eye.step(space, fade, since_last);
+        gfx.renderer.set_eye_step(step);
         let texture = frame.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(gfx.view_format),
             ..wgpu::TextureViewDescriptor::default()
@@ -2311,6 +2319,7 @@ fn main() -> Result<()> {
         max_frames: args.max_frames,
         redrawn: None,
         frame_times: VecDeque::new(),
+        eye: Default::default(),
         render_times: VecDeque::new(),
         vsync: !args.no_vsync,
         grass_fade: args.grass_fade_distance.unwrap_or(distances.grass_fade),

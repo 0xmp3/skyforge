@@ -97,10 +97,7 @@ pub fn assemble_interior(
     let scene = world
         .interior_cell(cell)
         .with_context(|| format!("assembling cell {cell:?}"))?;
-    let lighting = Lighting {
-        image_space: scene.image_space.map(|g| crate::water::place_grade(&g)),
-        ..adapt::cell_lighting(scene.lighting.as_ref())
-    };
+    let lighting = adapt::interior_lighting(&scene);
     let lights = adapt::point_lights(&scene);
     let mut art = crate::spell_art::SpellArt::default();
     let attach = crate::spell_art::ground_art_of(world, &mut art);

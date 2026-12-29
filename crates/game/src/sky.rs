@@ -217,7 +217,7 @@ pub fn lighting(s: &SkyState, points: Vec<PointLight>) -> Lighting {
         ambient: vec3(s.ambient()),
         ambient_cube: Some(s.ambient_cube.map(vec3)),
         points,
-        image_space: Some(crate::water::weather_grade(&s.grading)),
+        image_space: Some(crate::water::place_grade(&s.grading)),
         air: Some(vec3(s.air_light)),
     }
 }

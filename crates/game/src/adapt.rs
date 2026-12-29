@@ -442,8 +442,16 @@ pub fn cell_lighting(l: Option<&CellLighting>) -> Lighting {
         ambient_cube: l.ambient_cube.map(|c| c.map(color)),
         points: Vec::new(),
         fog,
-        // Set by the scene's owner ([`crate::setup`]).
+        // Not in the lighting's records: [`interior_lighting`] adds it.
         image_space: None,
+    }
+}
+
+/// [`cell_lighting`] of an interior with the grade of its image space.
+pub fn interior_lighting(scene: &CellScene) -> Lighting {
+    Lighting {
+        image_space: scene.image_space.map(|g| crate::water::place_grade(&g)),
+        ..cell_lighting(scene.lighting.as_ref())
     }
 }
 
@@ -1227,6 +1235,23 @@ mod tests {
             actors: Vec::new(),
             skipped: Vec::new(),
         }
+    }
+
+    #[test]
+    fn an_interior_is_graded_around_the_frames_brightness() {
+        let mut s = cell(Vec::new());
+        assert_eq!(interior_lighting(&s).image_space, None);
+        // The Bannered Mare's.
+        s.image_space = Some(sky_world::Grading {
+            saturation: 0.95,
+            brightness: 0.95,
+            contrast: 1.22,
+            graded: 1.0,
+            ..Default::default()
+        });
+        let g = interior_lighting(&s).image_space.expect("graded");
+        assert_eq!((g.saturation, g.brightness, g.contrast), (0.95, 0.95, 1.22));
+        assert_eq!(g.exposure, Some(sky_render::grade::PLACE_EXPOSURE));
     }
 
     #[test]

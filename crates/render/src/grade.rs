@@ -11,9 +11,10 @@
 //!   tint is mixed in as the pixel's luminance times that colour.
 //!
 //! The rest of the maths is the usual reading of the names and is
-//! TODO(unverified). That goes for the 0.5 contrast scales around too, but
-//! not under a weather, where it is measured: there the original scales
-//! around the mean brightness of the frame ([`ColorGrade::exposure`]).
+//! TODO(unverified). That goes for the 0.5 contrast scales around under water
+//! too, but not in a cell or under a weather, where it is measured: there the
+//! original scales around the mean brightness of the frame
+//! ([`ColorGrade::exposure`]).
 //!
 //! ```text
 //! grey   = dot(colour, (0.2126, 0.7152, 0.0722))
@@ -29,7 +30,9 @@
 //! no ambient occlusion) in five weathers at three hours each, against this
 //! engine's ungraded frame, on walls, roofs and stones: the mean error is
 //! 6.9 of 255 with it, 12.7 without contrast and 28 around 0.5, and one
-//! exposure ([`WEATHER_EXPOSURE`]) does for all of them. The mean follows the
+//! exposure ([`PLACE_EXPOSURE`]) does for all of them. In three photographs of
+//! an interior the same rule and exposure leave 3.8, against 8.7 without
+//! contrast (rug, planks, furniture away from the lamps). The mean follows the
 //! view over [`EYE_SECONDS`], as an eye does. All this is about the colours on
 //! the screen, so a frame shaded in linear light is graded gamma-encoded.
 //!
@@ -46,8 +49,8 @@ use glam::Vec3;
 
 use crate::lights::ShadingSpace;
 
-/// The exposure the original's outdoor frames were measured to have.
-pub const WEATHER_EXPOSURE: f32 = 0.82;
+/// The exposure the original's frames were measured to have, outdoors and in.
+pub const PLACE_EXPOSURE: f32 = 0.82;
 
 /// Seconds in which the mean contrast scales around goes 1 - 1/e of the way
 /// to a new view's. TODO(unverified): the original adapts too (`HNAM` eye
@@ -286,7 +289,7 @@ mod tests {
         assert!(close(b.apply(Vec3::splat(0.8), 0.9), Vec3::splat(0.4)));
     }
 
-    /// Under a weather: the frame's mean only gets the exposure and the
+    /// In a place: the frame's mean only gets the exposure and the
     /// brightness, darker gets darker and brighter brighter.
     #[test]
     fn with_an_exposure_contrast_scales_around_the_frames_mean() {
