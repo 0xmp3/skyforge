@@ -152,7 +152,7 @@ fn vs_lod(v: LodIn) -> LodOut {
 }
 
 @fragment
-fn fs_lod(in: LodOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_lod(in: LodOut) -> @location(0) vec4<f32> {
     if (lod_has(LOD_CLIP) && cell_loaded(in.world.xy)) || lod_faded_out(in.clip.xy) {
         discard;
     }
@@ -170,16 +170,10 @@ fn fs_lod(in: LodOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         let b = cross(n, t) * in.tangent.w;
         n = normalize(t * t_n.x + b * t_n.y + n * t_n.z);
     }
-    if !front && lod_has(LOD_TWO_SIDED) {
-        n = -n;
-    }
     var light = ambient_light(n);
     var n_own = n;
     if !lod_has(LOD_MODEL_SPACE) {
         n_own = normalize(in.normal);
-        if !front && lod_has(LOD_TWO_SIDED) {
-            n_own = -n_own;
-        }
     }
     light += frame.sun_color.rgb * max(dot(n, frame.to_sun.xyz), 0.0) * sun_shadow(in.world, n_own);
     var albedo = base.rgb * in.color;

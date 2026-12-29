@@ -531,8 +531,9 @@ behind as well. Measured on photographs of the original without mods, ambient
 occlusion and volumetric light: a spruce and two bushes in Riverwood at 14:00 and in
 rain, two bushes by Whiterun's stables. The pattern of light and dark inside them (blocks
 of 10 pixels) goes with the original's at 0.84 on average, 0.76 with the normal turned
-to the eye, and is better in each of the eight. TODO(unverified): two-sided shapes
-that are no plants, such as cloth; plants are still too dark in their darkest parts.
+to the eye, and is better in each of the eight. Distant shapes follow the same rule.
+TODO(unverified): two-sided shapes that are no plants, such as cloth, were not
+compared with the original; plants are still too dark in their darkest parts.
 
 ## The directional ambient
 
