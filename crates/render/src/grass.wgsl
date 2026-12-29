@@ -8,7 +8,8 @@
 // distance by shrinking into the ground and by a rising alpha threshold.
 //
 // A blade takes the ambient light its model's normals ask for (sideways and
-// down in the vanilla models, so the dim light from below) and, whatever way
+// down in the vanilla field grass, so the dim light from below, but up in most
+// forest and rock grass) and, whatever way
 // it faces, `GRASS_SUN` of the sunlight on the ground. Both faces are lit
 // alike. Measured on photographs of the original (docs/rendering.md).
 //
@@ -105,7 +106,8 @@ fn vs_grass(v: GrassIn) -> GrassOut {
     }
     o.color = rgb;
     o.up = up;
-    let m = v.normal;
+    // By the inverse of the scale (without the fade), as normals go.
+    let m = v.normal / max(v.scale_wave.xxy, vec3<f32>(1e-3));
     o.normal = side * (c * m.x - s * m.y) + fwd * (s * m.x + c * m.y) + up * m.z;
     o.fade = fade;
     return o;
