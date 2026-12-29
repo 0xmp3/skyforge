@@ -163,6 +163,16 @@ pub fn vertical_fov(degrees: f32) -> f32 {
     2.0 * (h.tan() * 0.75).atan()
 }
 
+/// The height of the view (radians) that what is held before the eye, and
+/// the race menu's figure, were fitted by eye in.
+const FITTED_FOV: f32 = 65.0 * std::f32::consts::PI / 180.0;
+
+/// How large something at a fixed distance has to be drawn under a view
+/// `fov_y` high to look as it did in the one it was fitted in.
+pub fn held_size(fov_y: f32) -> f32 {
+    (fov_y * 0.5).tan() / (FITTED_FOV * 0.5).tan()
+}
+
 /// A zoom given from outside (a command line option): clamped to
 /// 0..=1, the default when it is not a number.
 pub fn clamp_zoom(zoom: f32) -> f32 {
@@ -413,6 +423,8 @@ mod tests {
         assert_eq!(CameraSettings::from_values(&values).world_fov, 150.0);
         // 65 horizontal at 4:3 is about 51.1 vertical.
         assert!((vertical_fov(DEFAULT_WORLD_FOV).to_degrees() - 51.08).abs() < 0.01);
+        assert!((held_size(vertical_fov(65.0)) - 0.75).abs() < 1e-5);
+        assert!((held_size(65f32.to_radians()) - 1.0).abs() < 1e-6);
         // 90 horizontal at 4:3 is about 73.7 vertical.
         assert!((vertical_fov(90.0).to_degrees() - 73.74).abs() < 0.01);
     }

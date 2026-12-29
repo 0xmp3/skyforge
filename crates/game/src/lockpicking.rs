@@ -77,7 +77,7 @@ pub const PICK_MODEL: &str = "meshes\\interface\\lockpicking\\lockpick01.nif";
 pub const LOCK_DRAW_KEY: u64 = 0xFFFF_FFF0_0000_0001;
 pub const PICK_DRAW_KEY: u64 = 0xFFFF_FFF0_0000_0002;
 /// How far before the eye the keyhole is, and the models' scale there.
-pub const VIEW_DISTANCE: f32 = 16.0;
+pub const VIEW_DISTANCE: f32 = 12.0;
 pub const VIEW_SCALE: f32 = 0.07;
 /// How far from the eye the game stands the lock, in the models' units:
 /// `fLockPositionYWide` -1300 in `[Interface]` (STEP, "Guide:Skyrim
@@ -89,10 +89,16 @@ pub const LOCK_EYE_UNITS: f32 = 1300.0;
 /// the eye and drawn as large as there, with the perspective of an eye
 /// [`LOCK_EYE_UNITS`] away, so what of it reaches toward the eye (the
 /// pick's handle, 130 units) is hardly larger than what does not.
-pub const VIEW_CLOSE_UP: CloseUp = CloseUp {
-    focus: VIEW_DISTANCE,
-    from: LOCK_EYE_UNITS * VIEW_SCALE,
-};
+pub const VIEW_CLOSE_UP: CloseUp = close_up(1.0);
+
+/// [`VIEW_CLOSE_UP`] with the models drawn `size` times as large
+/// ([`crate::view::held_size`]): the eye stays as many of their units away.
+pub const fn close_up(size: f32) -> CloseUp {
+    CloseUp {
+        focus: VIEW_DISTANCE,
+        from: LOCK_EYE_UNITS * VIEW_SCALE * size,
+    }
+}
 /// The lock's core in the wrench model's space, where its `Intro` leaves
 /// it: `LockPickLockTumble` under `LockPickLock01`.
 pub const CORE: Vec3 = Vec3::new(14.520_947, -16.009_783, 1.482_047);
@@ -496,8 +502,9 @@ impl Lockpicking {
     }
 
     /// Where the lock and the pick are drawn for an eye at `eye` looking
-    /// along `forward` (see the module docs).
-    pub fn transforms(&self, eye: Vec3, forward: Vec3) -> (Mat4, Mat4) {
+    /// along `forward` (see the module docs), `size` times as large
+    /// ([`crate::view::held_size`]).
+    pub fn transforms(&self, eye: Vec3, forward: Vec3, size: f32) -> (Mat4, Mat4) {
         let f = forward.try_normalize().unwrap_or(Vec3::X);
         let right = f.cross(Vec3::Z).try_normalize().unwrap_or(Vec3::Y);
         let up = right.cross(f);
@@ -510,7 +517,7 @@ impl Lockpicking {
         );
         let place = Mat4::from_translation(eye + f * VIEW_DISTANCE)
             * basis
-            * Mat4::from_scale(Vec3::splat(VIEW_SCALE));
+            * Mat4::from_scale(Vec3::splat(VIEW_SCALE * size));
         // The models' space, its core at the keyhole's place.
         let core = Mat4::from_translation(-CORE);
         // A positive angle turns clockwise as the player sees it: about
@@ -561,7 +568,7 @@ mod tests {
     fn the_core_is_ahead_of_the_eye_and_the_pick_turns_about_its_pivot() {
         let eye = Vec3::new(100.0, 200.0, 50.0);
         let forward = Vec3::new(0.0, 1.0, 0.0);
-        let (lock, pick) = session(0.0, 0.0).transforms(eye, forward);
+        let (lock, pick) = session(0.0, 0.0).transforms(eye, forward, 1.0);
         let core = lock.transform_point3(CORE);
         assert!(core.abs_diff_eq(eye + forward * VIEW_DISTANCE, 1e-4));
         // The models' X is right, Y into the lock, Z up.
@@ -571,14 +578,14 @@ mod tests {
         let at = core + (PICK_NODE - CORE) * VIEW_SCALE;
         let above = PICK_NODE + Vec3::Z * 100.0;
         for angle in [-90.0, 0.0, 45.0] {
-            let (_, pick) = session(angle, 0.0).transforms(eye, forward);
+            let (_, pick) = session(angle, 0.0).transforms(eye, forward, 1.0);
             let p = pick.transform_point3(PICK_NODE);
             assert!(p.abs_diff_eq(at, 1e-3), "{angle}: {p} {at}");
         }
-        let (_, turned) = session(45.0, 0.0).transforms(eye, forward);
+        let (_, turned) = session(45.0, 0.0).transforms(eye, forward, 1.0);
         assert!((turned.transform_point3(above) - at).x > 1.0);
         // The core turning carries the pick about the core, the same way.
-        let (_, carried) = session(0.0, 90.0).transforms(eye, forward);
+        let (_, carried) = session(0.0, 90.0).transforms(eye, forward, 1.0);
         let moved = carried.transform_point3(PICK_NODE) - core;
         let pivot = PICK_NODE - CORE;
         let expect = Vec3::new(pivot.z, pivot.y, -pivot.x) * VIEW_SCALE;
@@ -617,8 +624,8 @@ mod tests {
         assert_eq!(l.take_cues(), [Cue::PickBreak]);
         // The broken pick stays where it broke; the next waits.
         assert_eq!(l.game.pick, 0.0);
-        let (_, pick) = l.transforms(Vec3::ZERO, Vec3::Y);
-        let (_, at_break) = session(90.0, 0.0).transforms(Vec3::ZERO, Vec3::Y);
+        let (_, pick) = l.transforms(Vec3::ZERO, Vec3::Y, 1.0);
+        let (_, at_break) = session(90.0, 0.0).transforms(Vec3::ZERO, Vec3::Y, 1.0);
         assert!(pick.abs_diff_eq(at_break, 1e-5));
         assert_eq!(l.advance(1.0, -30.0, true), PickStep::Resting);
         assert_eq!(l.game.pick, 0.0);
@@ -676,6 +683,31 @@ mod tests {
         };
         let against = scale(VIEW_DISTANCE - toward) / scale(VIEW_DISTANCE);
         assert!((1.0..1.15).contains(&against), "{against}");
+    }
+
+    /// In any view the lock and the end of the pick stand at the same
+    /// places of the screen.
+    #[test]
+    fn the_lock_looks_the_same_in_any_field_of_view() {
+        let seen = |fov_y: f32| {
+            let cam = sky_render::FlyCamera {
+                fov_y,
+                ..Default::default()
+            };
+            let size = crate::view::held_size(fov_y);
+            let (lock, _) = session(0.0, 0.0).transforms(cam.position, cam.forward(), size);
+            let view = close_up(size).camera(&cam).view_projection(1.6);
+            [Vec3::Z * 60.0, Vec3::new(20.0, -130.0, 5.0)].map(|p| {
+                view.project_point3(lock.transform_point3(CORE + p))
+                    .truncate()
+            })
+        };
+        let fitted = seen(65f32.to_radians());
+        for degrees in [20.0, 65.0, 110.0] {
+            for (a, b) in seen(crate::view::vertical_fov(degrees)).iter().zip(fitted) {
+                assert!(a.abs_diff_eq(b, 1e-3), "{degrees}: {a} {b}");
+            }
+        }
     }
 
     #[test]

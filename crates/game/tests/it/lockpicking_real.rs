@@ -258,7 +258,8 @@ fn the_view_plays_and_sounds_in_a_session_and_leaves_nothing() {
     assert_eq!(r.scene.moving_sequences[&LOCK_DRAW_KEY].0, "Intro");
     assert_eq!(r.scene.moving_sequences[&PICK_DRAW_KEY].0, "Intro");
     for key in [LOCK_DRAW_KEY, PICK_DRAW_KEY] {
-        assert_eq!(r.scene.moving_close_up[&key], VIEW_CLOSE_UP);
+        let size = sky_game::view::held_size(r.session.camera().fov_y);
+        assert_eq!(r.scene.moving_close_up[&key], close_up(size));
     }
     let voice = strain(&mut r);
     assert_eq!(r.scene.moving_sequences[&PICK_DRAW_KEY].0, "PickDamage");

@@ -762,7 +762,8 @@ horizontal angle of a 4:3 screen (`vertical_fov`, `crates/game/src/view.rs`).
 Measured against the original in Riverwood at 1920×1080: a roof 630 pixels wide
 there was 461 wide when 65 was taken as the height; now houses, fences and trees
 stand at the same pixels. The load order may set another angle, and the ini's
-`[Display] fDefaultWorldFOV` goes over it. TODO(unverified): which angle the
+`[Display] fDefaultWorldFOV` goes over it. An open book, the lock and the race
+menu's figure look the same in any view (`held_size`). TODO(unverified): which angle the
 original keeps on wider or narrower screens.
 
 ## What is drawn

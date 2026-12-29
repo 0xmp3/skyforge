@@ -18,7 +18,8 @@ use sky_ui::{Choice, Control, RaceEntry, RaceSexEvent, RaceSexInfo};
 use sky_world::face::TEXT_SETTINGS;
 
 /// Distance of the camera from the player, and its height over the feet,
-/// for the face and for the whole body (game units).
+/// for the face and for the whole body (game units), in the view they were
+/// fitted in ([`crate::view::held_size`]).
 const FACE: (f32, f32) = (55.0, 115.0);
 const BODY: (f32, f32) = (190.0, 80.0);
 /// Radians the figure turns for a pixel of drag.
@@ -188,6 +189,7 @@ impl<A: AudioOut> Session<A> {
     pub(super) fn race_menu_camera(&self) -> Option<FlyCamera> {
         let open = self.race_menu.open.as_ref()?;
         let (distance, height) = if open.face { FACE } else { BODY };
+        let distance = distance / crate::view::held_size(self.camera.fov_y);
         let ahead = self.camera.forward().with_z(0.0).normalize_or_zero();
         let feet = self.camera.position - Vec3::Z * EYE_HEIGHT;
         let at = feet + Vec3::Z * height * self.player_body.scale.max(0.5);
