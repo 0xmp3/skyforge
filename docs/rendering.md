@@ -716,7 +716,7 @@ water the water's own goes first.
 - **How.** Saturation; then the tint, mixed in as the pixel's luminance in
   the tint's colour (the same wiki excerpt: at full amount the picture is
   shades of the colour); then brightness.
-- **Contrast under a weather** scales around the mean brightness of the frame,
+- **Contrast** in a cell and under a weather scales around the mean brightness of the frame,
   after an exposure of 0.82: dark things get darker and bright ones brighter,
   by day and by night. Measured on 16 photographs of the original (Riverwood,
   clear, cloudy, rain, fog and snow, at 11, 18 and 1 o'clock, clear also at 14,
@@ -729,9 +729,19 @@ water the water's own goes first.
   `HNAM` eye adaptation speed and strength). Towards a weather without an image
   space the exposure fades out with the contrast. `--linear-lighting` frames are
   graded gamma-encoded here.
-- **Contrast indoors is not drawn**: not compared yet (TODO(unverified)). Water
-  scales around 0.5. A modifier's contrast multiplies the place's: under a
-  weather around the frame's mean, elsewhere around 0.5 (TODO(unverified)).
+  In another space, and after a black frame, the eye starts anew.
+- **Indoors the same rule holds**, with the same exposure: in three photographs
+  of the Bannered Mare (contrast 1.22, no mods, no volumetric light, no ambient
+  occlusion) the mean error on twelve patches of rug, planks and furniture is 3.6
+  of 255, against 8.7 without contrast. Fitted there alone the exposure is 0.86
+  (3.5). It also makes the room warmer, as the original's: what is taken from
+  every channel alike weighs most on the weakest, blue. TODO(unverified): other
+  interiors, most of all those with a contrast of 1.6 and those whose image
+  space changes nothing, which are drawn without the exposure. What the contrast
+  does not explain: plaster near a lamp is brighter there than here, the far end
+  of the room darker.
+- Water scales around 0.5. A modifier's contrast multiplies the place's and
+  scales around what that does, 0.5 without one (TODO(unverified)).
 - **Not drawn.** The other `HNAM` HDR values (eye adaptation, bloom, white,
   sky scale) and depth of field. The world map and a menu's own
   scene are drawn without any of it. `--no-image-space` leaves the places'

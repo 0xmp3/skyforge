@@ -284,6 +284,30 @@ pub fn shaken(mut camera: FlyCamera, shake: Option<CameraShake>) -> FlyCamera {
     camera
 }
 
+/// When the eye takes a view's brightness over at once instead of adapting to
+/// it ([`sky_render::Renderer::set_eye_step`]): in a new space, and after a
+/// black frame. The brightness it had is another place's, or nothing's.
+#[derive(Debug, Clone, Default)]
+pub struct EyeAdaptation {
+    /// The space of the last frame seen; `None` when that one was black.
+    seen: Option<crate::travel::SpaceKey>,
+}
+
+impl EyeAdaptation {
+    /// The eye's step for a frame in `space`, `seconds` after the last one
+    /// and faded by `fade` (1 is black).
+    pub fn step(
+        &mut self,
+        space: Option<crate::travel::SpaceKey>,
+        fade: f32,
+        seconds: f32,
+    ) -> Option<f32> {
+        let same = space.is_some() && space == self.seen;
+        self.seen = space.filter(|_| fade < 1.0);
+        same.then_some(seconds)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,5 +471,26 @@ mod tests {
         v.wheel(f32::NAN, 0.075);
         v.wheel(1.0, f32::NAN);
         assert_eq!(v.zoom, 0.5);
+    }
+
+    /// Through a door that needs no black frame, out of a black one and in a
+    /// first frame the eye starts anew; else it adapts.
+    #[test]
+    fn the_eye_starts_anew_in_a_new_space_and_after_black() {
+        use crate::travel::SpaceKey;
+        let id = |n| sky_loadorder::GlobalFormId::new(0, n);
+        let (road, inn) = (SpaceKey::Exterior(id(1)), SpaceKey::Interior(id(1)));
+        let mut eye = EyeAdaptation::default();
+        assert_eq!(eye.step(Some(road), 0.0, 0.01), None);
+        assert_eq!(eye.step(Some(road), 0.9, 0.02), Some(0.02));
+        assert_eq!(eye.step(Some(inn), 0.0, 0.01), None);
+        assert_eq!(eye.step(Some(inn), 0.0, 0.01), Some(0.01));
+        // Black: whatever that frame's step is, the next starts anew.
+        eye.step(Some(inn), 1.0, 0.01);
+        assert_eq!(eye.step(Some(inn), 0.5, 0.01), None);
+        assert_eq!(eye.step(Some(inn), 0.4, 0.01), Some(0.01));
+        // No space: each frame stands for itself.
+        assert_eq!(eye.step(None, 0.0, 0.01), None);
+        assert_eq!(eye.step(None, 0.0, 0.01), None);
     }
 }
