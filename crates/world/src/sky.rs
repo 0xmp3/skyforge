@@ -15,11 +15,10 @@
 //!   half-way peak; the window edges follow the field names).
 //! * Fog distances and power blend by `1 - night weight` (day) and
 //!   `night weight`. UNVERIFIED.
-//! * The sun climbs from `sunrise_begin` to its zenith at the middle of
-//!   `[sunrise_begin, sunset_end]` and sets at `sunset_end`; at night the
-//!   same arc is traced by the moon over `[sunset_end, sunrise_begin]`. It
-//!   rises in the east (+X) and sets in the west, culminating `SUN_TILT`
-//!   radians toward the south. UNVERIFIED (the real arc and tilt).
+//! * The sun's path is measured on the original (photographs of the sky at
+//!   nine hours and of a shadow at sixteen, Tamriel's climate): see
+//!   [`Timing::sun`]. UNVERIFIED for other climates, whose sunrise and
+//!   sunset are taken to lie in their windows as Tamriel's do.
 //! * Stars: the authored `Stars` colour scaled by the night weight (several
 //!   vanilla weathers author white stars at every time of day, so something
 //!   else must hide them by day; the original's rule is not documented).
@@ -35,8 +34,20 @@ use crate::weather::Weather;
 /// Hours in a game day.
 pub const DAY_HOURS: f32 = 24.0;
 
-/// How far the sun's arc leans toward the south at noon, radians.
-pub const SUN_TILT: f32 = 0.35;
+/// How far north of the east-west line the sun keeps, where its way from
+/// the zenith to the horizon is 1 long. Measured.
+pub const SUN_NORTH: f32 = 0.1;
+
+/// The light of the sun or moon never comes from lower than this height, on
+/// the scale of [`SUN_NORTH`]: about 36 degrees at sunset, while the disc
+/// touches the horizon, so shadows never grow endless. Measured by the
+/// shadow of a barn: between 0.70 and 0.75, hour by hour.
+pub const LOWEST_LIGHT: f32 = 0.73;
+
+/// The sun rises this many hours before the middle of the sunrise window
+/// and sets as long after the middle of the sunset window: 7:30 and 18:30
+/// in Tamriel. Measured there.
+pub const SUN_BEYOND_MIDDLE: f32 = 0.25;
 
 /// Cloud UV scroll for a speed byte of 127 + 127, per second of game time
 /// (at the default 20x timescale: one UV repeat in about 8 real minutes).
@@ -166,26 +177,40 @@ impl Timing {
         w
     }
 
-    /// Where the sun (by day) or moon (by night) stands at `hour`.
+    /// Where the sun stands at `hour` and where the light comes from.
+    ///
+    /// The sun crosses from east to west at an even pace and climbs and
+    /// sinks at the same pace, so its path is a gable and not a circle; it
+    /// keeps [`SUN_NORTH`] to the north. After sunset the light does not
+    /// start again in the east: the moonlight climbs back out of the west
+    /// and is down in the east at sunrise, so it never jumps.
     pub fn sun(&self, hour: f32) -> SunState {
         let h = wrap_hour(hour);
-        let (rise, set) = (self.sunrise_begin, self.sunset_end);
-        let up = h >= rise && h < set;
-        let frac = if up {
-            (h - rise) / (set - rise)
+        let rise = (self.sunrise_begin + self.sunrise_end) / 2.0 - SUN_BEYOND_MIDDLE;
+        let set = (self.sunset_begin + self.sunset_end) / 2.0 + SUN_BEYOND_MIDDLE;
+        // A hostile record can set before it rises: its day is then short,
+        // and its night short when the day would take more than all hours.
+        let day = (set - rise).clamp(0.1, DAY_HOURS - 0.1);
+        let since_rise = (h - rise).rem_euclid(DAY_HOURS);
+        let up = since_rise < day;
+        // 1 on the eastern horizon, 0 at the highest point, -1 in the west.
+        let east = if up {
+            1.0 - 2.0 * since_rise / day
         } else {
-            // The moon crosses during the night span, which wraps midnight.
-            let since = (h - set).rem_euclid(DAY_HOURS);
-            since / (DAY_HOURS - (set - rise))
+            2.0 * (since_rise - day) / (DAY_HOURS - day) - 1.0
         };
-        let theta = std::f32::consts::PI * frac.clamp(0.0, 1.0);
-        let v = [theta.cos(), -SUN_TILT.sin() * theta.sin(), theta.sin()];
-        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        let height = 1.0 - east.abs();
         SunState {
-            to_sun: [v[0] / len, v[1] / len, v[2] / len],
+            to_sun: unit([east, SUN_NORTH, height]),
+            to_light: unit([east, SUN_NORTH, height.max(LOWEST_LIGHT)]),
             up,
         }
     }
+}
+
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let len = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    v.map(|x| x / len)
 }
 
 /// Direction to the sun or moon.
@@ -194,6 +219,9 @@ pub struct SunState {
     /// Unit vector from the scene toward the sun (east is +X, north +Y, up
     /// +Z). Never below the horizon: by night this is the moon.
     pub to_sun: [f32; 3],
+    /// Unit vector from the scene toward the light: as `to_sun`, but never
+    /// lower than [`LOWEST_LIGHT`].
+    pub to_light: [f32; 3],
     /// Daytime: the body is the sun, not the moon.
     pub up: bool,
 }
@@ -665,33 +693,106 @@ mod tests {
     }
 
     #[test]
-    fn sun_rises_in_the_east_peaks_at_noon_and_sets_in_the_west() {
+    fn the_sun_stands_where_the_original_was_photographed() {
+        // Hour and direction to the disc, Tamriel under a clear sky.
         let t = Timing::default();
-        let rise = t.sun(5.5);
-        assert!(rise.up && rise.to_sun[0] > 0.99 && rise.to_sun[2].abs() < 1e-5);
-        let noon = t.sun((5.5 + 20.5) / 2.0);
-        assert!(noon.to_sun[2] > 0.9 && noon.to_sun[1] < 0.0);
-        let set = t.sun(20.4);
-        assert!(set.to_sun[0] < -0.99);
-        for h in 0..240 {
-            let s = t.sun(h as f32 / 10.0);
-            let n = s.to_sun.iter().map(|x| x * x).sum::<f32>().sqrt();
-            assert!(close(n, 1.0));
-            assert!(s.to_sun[2] >= -1e-5, "never below the horizon at {h}");
+        for (hour, seen) in [
+            (9.044, [0.923, 0.129, 0.363]),
+            (10.044, [0.747, 0.151, 0.647]),
+            (11.049, [0.474, 0.139, 0.869]),
+            (12.044, [0.212, 0.117, 0.970]),
+            (14.044, [-0.225, 0.122, 0.967]),
+            (15.0, [-0.490, 0.135, 0.861]),
+            (16.045, [-0.769, 0.139, 0.624]),
+            (17.045, [-0.935, 0.127, 0.331]),
+            (18.045, [-0.989, 0.104, 0.108]),
+        ] {
+            let s = t.sun(hour);
+            let off: f32 = s
+                .to_sun
+                .iter()
+                .zip(seen)
+                .map(|(a, b)| (a - b) * (a - b))
+                .sum();
+            let off = off.sqrt().to_degrees();
+            assert!(s.up && off < 1.2, "{off} degrees off at {hour}");
+        }
+        assert!(!t.sun(7.4).up && t.sun(7.6).up);
+        assert!(t.sun(18.4).up && !t.sun(18.6).up);
+    }
+
+    #[test]
+    fn the_light_never_jumps_and_never_lies_flat() {
+        let t = Timing::default();
+        let mut last = t.sun(-0.01).to_light;
+        for i in 0..2400 {
+            let s = t.sun(i as f32 / 100.0);
+            for v in [s.to_sun, s.to_light] {
+                let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+                assert!(close(n, 1.0) && v[2] >= 0.0);
+            }
+            assert!(s.to_light[2] > 0.58);
+            for (now, before) in s.to_light.iter().zip(last) {
+                assert!((now - before).abs() < 0.01, "a jump at {i}");
+            }
+            last = s.to_light;
         }
     }
 
     #[test]
-    fn moon_takes_over_at_night_and_is_continuous_across_midnight() {
+    fn the_light_stands_where_the_shadows_were_photographed() {
+        // Hour and height over the way east or west, from the end of a
+        // beam to the tip of its shadow.
         let t = Timing::default();
-        assert!(!t.sun(23.0).up && !t.sun(1.0).up);
-        let a = t.sun(23.999);
-        let b = t.sun(0.001);
-        for i in 0..3 {
-            assert!((a.to_sun[i] - b.to_sun[i]).abs() < 1e-2);
+        for (hour, slope) in [
+            (16.04, 1.28),
+            (17.04, 0.93),
+            (18.04, 0.75),
+            (19.04, 0.75),
+            (20.64, 1.04),
+        ] {
+            let l = t.sun(hour).to_light;
+            assert!(l[0] < 0.0, "from the west at {hour}");
+            let ours = l[2] / -l[0];
+            assert!(
+                (ours / slope - 1.0).abs() < 0.12,
+                "{ours} against {slope} at {hour}"
+            );
         }
-        // Moonrise right after sunset is in the east again.
-        assert!(t.sun(20.5).to_sun[0] > 0.99);
+    }
+
+    #[test]
+    fn the_moonlight_goes_back_from_west_to_east() {
+        let t = Timing::default();
+        assert!(t.sun(20.6).to_light[0] < -0.6);
+        assert!(t.sun(1.0).to_light[2] > 0.99);
+        assert!(t.sun(5.0).to_light[0] > 0.6);
+    }
+
+    #[test]
+    fn a_climate_without_a_day_or_a_night_still_has_a_direction() {
+        let all = |a: f32, b: f32, c: f32, d: f32| Timing {
+            sunrise_begin: a,
+            sunrise_end: b,
+            sunset_begin: c,
+            sunset_end: d,
+        };
+        for t in [
+            all(0.0, 0.0, 0.0, 0.0),
+            all(0.0, 0.0, 42.0, 42.0),
+            all(20.0, 20.0, 4.0, 4.0),
+        ] {
+            for h in 0..24 {
+                let s = t.sun(h as f32);
+                assert!(s.to_sun.iter().chain(&s.to_light).all(|x| x.is_finite()));
+            }
+        }
+        // Set before rise (4:15 and 19:45): a day of six minutes.
+        let t = all(20.0, 20.0, 4.0, 4.0);
+        assert!(t.sun(19.8).up && !t.sun(19.9).up && !t.sun(4.0).up);
+        // More than a whole day: six minutes of night before sunrise.
+        let t = all(0.25, 0.25, 42.0, 42.0);
+        assert!(!t.sun(23.95).up && t.sun(23.85).up && t.sun(0.0).up);
     }
 
     fn layer(i: u8) -> CloudLayer {
