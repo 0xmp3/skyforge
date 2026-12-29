@@ -138,24 +138,22 @@ fn six_colours() -> Lighting {
 /// A plant: a big square under the camera whose corners have `normal`.
 struct Plant {
     normal: [f32; 3],
-    node: [[f32; 3]; 3],
     yaw: f32,
-    scale: [f32; 2],
     up: [f32; 3],
+    tint: f32,
 }
 
 impl Plant {
     fn new(normal: [f32; 3]) -> Plant {
         Plant {
             normal,
-            node: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
             yaw: 0.0,
-            scale: [1.0; 2],
             up: [0.0, 0.0, 1.0],
+            tint: 1.0,
         }
     }
 
-    fn seen(&self) -> [u8; 3] {
+    fn seen(&self, lighting: &Lighting) -> [u8; 3] {
         let gpu = pollster::block_on(Gpu::headless()).expect("gpu");
         let mut r = Renderer::new(&gpu, Offscreen::FORMAT, ShadingSpace::Gamma);
         let p = |x: f32, y: f32| [x, y, 0.0];
@@ -165,12 +163,10 @@ impl Plant {
             indices: vec![0, 1, 2, 0, 2, 3],
             ..Default::default()
         };
-        let mut model = Model::from_meshes([(mesh, Material::default())]).expect("model");
-        model.shapes[0].mesh.transform =
-            Mat4::from_mat3(glam::Mat3::from_cols_array_2d(&self.node));
+        let model = Model::from_meshes([(mesh, Material::default())]).expect("model");
         r.add_grass_model("g.nif", &model);
-        let white = [1.0; 3];
-        let one = GrassInstance::new([0.0; 3], self.yaw, self.scale, 0.0, self.up, 0.0, white);
+        let tint = [self.tint; 3];
+        let one = GrassInstance::new([0.0; 3], self.yaw, [1.0; 2], 0.0, self.up, 0.0, tint);
         let batch = GrassBatch {
             model: "g.nif".into(),
             instances: vec![one],
@@ -185,58 +181,61 @@ impl Plant {
             pitch: -89f32.to_radians(),
             ..FlyCamera::default()
         };
-        shoot(&mut r, &gpu, &six_colours(), &camera, &FramePlan::default())
+        shoot(&mut r, &gpu, lighting, &camera, &FramePlan::default())
     }
 }
 
-/// What a surface facing `n` takes: the colours by the squared normal.
-fn ambient(n: Vec3) -> [u8; 3] {
-    let cube = six_colours().ambient_cube.expect("cube");
-    let n = n.normalize();
-    let side = |v: f32, minus: usize| if v >= 0.0 { minus + 1 } else { minus };
-    let c = cube[side(n.x, 0)] * n.x * n.x
-        + cube[side(n.y, 2)] * n.y * n.y
-        + cube[side(n.z, 4)] * n.z * n.z;
-    c.to_array().map(|c| (c * 255.0).round() as u8)
-}
-
-fn takes(plant: &Plant, n: Vec3) {
-    let (got, want) = (plant.seen(), ambient(n));
+fn near(got: [u8; 3], want: Vec3) {
+    let want = want.to_array().map(|c| (c * 255.0).round() as u8);
     let off = got.iter().zip(want).map(|(a, b)| a.abs_diff(b)).max();
-    assert!(off <= Some(3), "{n}: {got:?}, not {want:?}");
+    assert!(off <= Some(3), "{got:?}, not {want:?}");
 }
 
-/// Grass takes the ambient light its model's normals ask for, turned, leaned
-/// and stretched with the plant, and not the sky's from above.
+/// Grass takes the mean of the ambient light from all sides, whatever way its
+/// model's normals point and the plant is turned or leans.
 #[test]
 #[ignore = "needs a GPU"]
-fn a_blade_takes_the_ambient_of_its_own_normal() {
-    takes(&Plant::new([0.0, 0.0, -1.0]), Vec3::NEG_Z);
-    let blade = [0.0, 0.86, -0.51];
-    takes(&Plant::new(blade), Vec3::from_array(blade));
+fn a_blade_takes_the_ambient_from_all_sides() {
+    let light = six_colours();
+    let mean = light.ambient_cube.expect("cube").iter().sum::<Vec3>() / 6.0;
+    let want = mean * sky_render::grass::GRASS_AMBIENT;
+    for normal in [[0.0, 0.0, -1.0], [0.0, 0.86, -0.51], [1.0, 0.0, 0.0]] {
+        near(Plant::new(normal).seen(&light), want);
+    }
     let turned = Plant {
-        yaw: std::f32::consts::FRAC_PI_2,
+        yaw: 1.0,
+        up: [0.6, 0.0, 0.8],
         ..Plant::new([0.8, 0.0, -0.6])
     };
-    takes(&turned, Vec3::new(0.0, 0.8, -0.6));
-    // Half as high again: the normal turns to the side.
-    let tall = Plant {
-        scale: [1.0, 1.5],
-        ..Plant::new(blade)
+    near(turned.seen(&light), want);
+    // Without the six sides, the one ambient colour.
+    let flat = Lighting {
+        ambient: Vec3::new(0.2, 0.4, 0.6),
+        ambient_cube: None,
+        ..light
     };
-    takes(&tall, Vec3::new(0.0, 0.86, -0.51 / 1.5));
-    // Leaning to the east by about 37 degrees, its up is the slope's.
-    let leaning = Plant {
-        up: [0.6, 0.0, 0.8],
+    let want = flat.ambient * sky_render::grass::GRASS_AMBIENT;
+    near(Plant::new([0.0, 0.0, 1.0]).seen(&flat), want);
+}
+
+/// A blade is never lit brighter than its own colour, each channel by itself.
+#[test]
+#[ignore = "needs a GPU"]
+fn grass_is_lit_with_at_most_its_own_colour() {
+    let light = Lighting {
+        sun_direction: Vec3::NEG_Z,
+        sun_color: Vec3::new(3.0, 1.0, 0.0),
+        ambient: Vec3::splat(0.5),
+        ..Lighting::default()
+    };
+    let plant = Plant {
+        tint: 0.5,
         ..Plant::new([0.0, 0.0, 1.0])
     };
-    takes(&leaning, Vec3::new(0.6, 0.0, 0.8));
-    // A shape its node turns a quarter about the up axis.
-    let node = Plant {
-        node: [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
-        ..Plant::new([1.0, 0.0, 0.0])
-    };
-    takes(&node, Vec3::Y);
+    let sun = light.sun_color * sky_render::grass::GRASS_SUN;
+    let all = light.ambient * sky_render::grass::GRASS_AMBIENT + sun;
+    assert!(all.x > 1.1 && all.y < 0.9);
+    near(plant.seen(&light), all.min(Vec3::ONE) * 0.5);
 }
 
 /// A square of `size` around `at` spanned by `u` and `v`.

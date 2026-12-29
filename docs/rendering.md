@@ -100,18 +100,31 @@ from one without grass: with the share the correlation is 0.74 and 0.48, with it
 square 0.68 and 0.32, its fourth power 0.55 and 0.14, only above half 0.64 and none,
 half the density 0.68 and 0.42.
 
-A blade is not lit like the ground it stands on. It takes the ambient light its
-model's normals ask for and 0.3 of the sunlight that falls on the ground, whatever
-way it faces. The vanilla models differ: the field grass's normals point sideways
-and down, those of 21 of the 31 models mostly up (forest, rock, reach and fall
-forest grass). Measured on the field grass of Riverwood only, on photographs of
-the original without volumetric light and ambient occlusion: at 7:30 in the shade
-the light on it is 0.43, 0.43, 0.40 there and 0.44, 0.47, 0.52 by the normals; with
-0.3 of the sun, and the weather's contrast drawn, its colour fits in clear weather
-at 14, 18 and 1 o'clock and under clouds at 11 (78, 88, 38 there at 14, 68, 86, 39
-here). TODO(unverified): why 0.3; grass whose normals point up; in rain ours is
-darker (36, 47, 25 against 49, 62, 36); the tundra's grass seen from above,
-photographed with ambient occlusion only, is about 1.7 times as bright here.
+A blade is not lit like the ground it stands on. It takes 1.2 times the mean of the
+ambient light from the six sides and 0.2 of the sunlight that falls on the ground,
+together at most 1 in each colour, whatever way it faces. Measured on field grass in 17
+photographs of one place in Riverwood, without mods, volumetric light and ambient
+occlusion: clear, cloudy, rain, fog and snow at 1, 11 and 18 o'clock, clear also at 14
+and 7:30 (left out: every rule is too dark in blue there). Five plants whose place, turn
+and size were found in the photographs give the texture under each pixel, and so the
+colour a rule would show. Error in steps of 255, with the light by the models' normals
+and 0.3 of the sun as it was before, and now:
+
+| | before | now |
+|---|---|---|
+| 11 and 14 o'clock | 10.3 | 4.7 |
+| 18 o'clock | 9.4 | 6.6 |
+| 1 o'clock | 9.1 | 10.2 |
+| all | 9.7 | 7.3 |
+
+- Each weather left out of the fit in turn: 7.3 as well.
+- The limit of 1 is what takes the green out of a clear noon: 2 too much instead of 11
+  (without it 7). There the original's light is 0.95 to 1.05 in every colour.
+- In 77 leaf planes the light does not go with the angle to the sun (slope 0.01).
+  Whether it goes with the ambient light of its side could not be told.
+
+TODO(unverified): why 1.2 and 0.2; night, where every rule is too bright and the picture
+as a whole has an offset; other grass than the field's.
 
 The record fields are documented; the placement rule, sway and fade are
 not, and are marked unverified in `sky_world::grass` (#122).

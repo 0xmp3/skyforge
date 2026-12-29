@@ -351,11 +351,6 @@ impl Renderer {
         let mut textures = Vec::new();
         for s in &model.shapes {
             // Model-root space, so one instance transform places every shape.
-            let turned = |n: [f32; 3]| {
-                let m = glam::Mat3::from_mat4(s.mesh.transform);
-                let n = m.inverse().transpose() * Vec3::from_array(n);
-                n.try_normalize().unwrap_or(Vec3::ZERO).to_array()
-            };
             let vertices: Vec<Vertex> = s
                 .mesh
                 .vertices
@@ -366,7 +361,6 @@ impl Renderer {
                         .transform
                         .transform_point3(Vec3::from_array(v.position))
                         .to_array(),
-                    normal: turned(v.normal),
                     ..*v
                 })
                 .collect();

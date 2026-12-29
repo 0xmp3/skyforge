@@ -438,18 +438,20 @@ fn every_kind_of_ground_is_shaded() {
         r.set_lod_ranges(id, std::iter::once(0..6).collect());
     };
     type Lay<'a> = &'a dyn Fn(&mut Renderer);
+    use sky_render::grass::{GRASS_AMBIENT, GRASS_SUN};
     let kinds = [
-        ("landscape", &landscape as Lay<'_>, 1.0),
-        ("grass", &grass, sky_render::grass::GRASS_SUN),
-        ("distant", &distant, 1.0),
+        ("landscape", &landscape as Lay<'_>, 1.0, 1.0),
+        ("grass", &grass, GRASS_AMBIENT, GRASS_SUN),
+        ("distant", &distant, 1.0, 1.0),
     ];
-    for (name, lay, share) in kinds {
+    for (name, lay, ambient, share) in kinds {
         let sun = f32::from(LIT - SHADED) * share;
-        let lit = SHADED + sun.round() as u8;
+        let shaded = (f32::from(SHADED) * ambient).round() as u8;
+        let lit = shaded + sun.round() as u8;
         let mut s = Stage::new();
         lay(&mut s.r);
         let solid = (s.wall, s.white);
-        for (x, want) in [(100.0, SHADED), (300.0, lit)] {
+        for (x, want) in [(100.0, shaded), (300.0, lit)] {
             let camera = over(Vec3::X * x, 300.0);
             let mut plan = FramePlan::default();
             maps(&mut plan, &camera, 2048, |_| Some((solid, Vec3::ZERO)));
