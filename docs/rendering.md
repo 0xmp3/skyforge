@@ -804,6 +804,17 @@ over the Whiterun plains went from 3.4 to 2.1 ms with trees on.
 Not done: large references (`uLargeRefLODGridSize`), fades between LOD and
 the loaded cells, and a run against real DynDOLOD output (#160).
 
+## Field of view
+
+The world is drawn 51.1 degrees high: the game's `fDefaultWorldFOV`, 65, is the
+horizontal angle of a 4:3 screen (`vertical_fov`, `crates/game/src/view.rs`).
+Measured against the original in Riverwood at 1920×1080: a roof 630 pixels wide
+there was 461 wide when 65 was taken as the height; now houses, fences and trees
+stand at the same pixels. The load order may set another angle, and the ini's
+`[Display] fDefaultWorldFOV` goes over it. An open book, the lock and the race
+menu's figure look the same in any view (`held_size`). TODO(unverified): which angle the
+original keeps on wider or narrower screens.
+
 ## What is drawn
 
 The frame holds only what the camera can see

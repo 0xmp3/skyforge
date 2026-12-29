@@ -241,7 +241,8 @@ impl BookTexts {
 /// Where the book is drawn for an eye at `eye` looking along `forward`:
 /// [`VIEW_DISTANCE`] ahead, its pages (the model's XY plane, Y up the
 /// page) facing the eye, a book's spine ([`BOOK_SPINE`]) in the middle.
-pub fn book_transform(eye: Vec3, forward: Vec3, note: bool) -> Mat4 {
+/// `size`: the view's ([`crate::view::held_size`]).
+pub fn book_transform(eye: Vec3, forward: Vec3, note: bool, size: f32) -> Mat4 {
     let f = forward.try_normalize().unwrap_or(Vec3::X);
     let right = f.cross(Vec3::Z).try_normalize().unwrap_or(Vec3::Y);
     let up = right.cross(f);
@@ -254,7 +255,7 @@ pub fn book_transform(eye: Vec3, forward: Vec3, note: bool) -> Mat4 {
     );
     Mat4::from_translation(eye + f * VIEW_DISTANCE)
         * basis
-        * Mat4::from_scale(Vec3::splat(VIEW_SCALE))
+        * Mat4::from_scale(Vec3::splat(VIEW_SCALE * size))
         * if note {
             // The note model lies upside down to the book's.
             Mat4::from_rotation_z(std::f32::consts::PI)
@@ -663,11 +664,27 @@ mod tests {
     #[test]
     fn the_book_faces_the_eye_ahead_of_it() {
         let eye = Vec3::new(10.0, 20.0, 30.0);
-        let m = book_transform(eye, Vec3::Y, false);
+        let m = book_transform(eye, Vec3::Y, false, 0.75);
         let center = m.transform_point3(BOOK_SPINE);
-        let note = book_transform(eye, Vec3::Y, true).transform_point3(Vec3::ZERO);
+        let note = book_transform(eye, Vec3::Y, true, 0.75).transform_point3(Vec3::ZERO);
         assert!((note - center).length() < 1e-4);
         assert!((center - (eye + Vec3::Y * VIEW_DISTANCE)).length() < 1e-4);
+        // As large on the screen in any view.
+        let top = |degrees: f32| {
+            let fov_y = crate::view::vertical_fov(degrees);
+            let m = book_transform(eye, Vec3::Y, false, crate::view::held_size(fov_y));
+            let camera = sky_render::FlyCamera {
+                position: eye,
+                yaw: std::f32::consts::FRAC_PI_2,
+                fov_y,
+                ..Default::default()
+            };
+            let page = m.transform_point3(BOOK_SPINE + Vec3::Y * 10.0);
+            camera.view_projection(1.6).project_point3(page).y
+        };
+        for degrees in [20.0, 90.0, 110.0] {
+            assert!((top(degrees) - top(65.0)).abs() < 1e-4, "{degrees}");
+        }
         // The pages' normal (+Z) points back at the eye, their up (+Y)
         // is up and their right (+X) to the eye's right.
         assert!((m.transform_vector3(Vec3::Z).normalize() - -Vec3::Y).length() < 1e-4);

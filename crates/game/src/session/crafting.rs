@@ -310,11 +310,12 @@ impl<A: AudioOut> Session<A> {
                         .lock_models
                         .get_or_insert_with(|| crate::lockpicking::models(&world));
                     let eye = self.camera.position + Vec3::Z * self.player_body.eye_drop;
-                    let (lock, pick) = l.transforms(eye, self.camera.forward());
+                    let size = crate::view::held_size(self.camera.fov_y);
+                    let (lock, pick) = l.transforms(eye, self.camera.forward(), size);
                     scene.set_moving(LOCK_DRAW_KEY, lock_model, lock);
                     scene.set_moving(PICK_DRAW_KEY, pick_model, pick);
                     for key in [LOCK_DRAW_KEY, PICK_DRAW_KEY] {
-                        scene.set_moving_close_up(key, crate::lockpicking::VIEW_CLOSE_UP);
+                        scene.set_moving_close_up(key, crate::lockpicking::close_up(size));
                     }
                     let [(a, at), (b, bt)] = l.poses();
                     scene.set_moving_sequence(LOCK_DRAW_KEY, a, at);

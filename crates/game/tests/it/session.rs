@@ -46,6 +46,34 @@ fn a_session_boots_over_a_synthetic_cell_and_steps_without_a_window() {
     assert!(r.session.audio().is_some(), "the fake audio is open");
 }
 
+/// The world is seen with the game's field of view, else the load order's,
+/// else, over both, the ini's; a view of another kind (the free camera)
+/// has the same.
+#[test]
+fn the_camera_takes_the_worlds_field_of_view() {
+    use sky_esp::testutil::{group, record, sub, tes4};
+    let modded = || {
+        let id = "fDefaultWorldFOV\0".as_bytes();
+        let body = [sub(b"EDID", id), sub(b"DATA", &80f32.to_le_bytes())].concat();
+        let mut patch = tes4(0, 0, &["Doors.esm"], None);
+        let setting = record(b"GMST", 0, 0x0100_0800, &body);
+        patch.extend(group(*b"GMST", 0, &setting));
+        world_of(vec![("Doors.esm", doors_plugin()), ("Fov.esp", patch)]).expect("world")
+    };
+    let plain = || world_of(vec![("Doors.esm", doors_plugin())]).expect("world");
+    for (world, ini, want) in [
+        (plain(), None, 65.0),
+        (modded(), None, 80.0),
+        (modded(), Some(90.0), 90.0),
+    ] {
+        let mut r = boot_in(world, fx::gid(fx::INN), 0, |c| c.world_fov = ini);
+        let seen = r.step(&Input::default()).camera.fov_y;
+        let want = sky_game::view::vertical_fov(want);
+        assert!((seen - want).abs() < 1e-6, "{seen}, not {want}");
+        assert_eq!(r.session.camera().fov_y, seen);
+    }
+}
+
 /// A script's and a condition's idea of where the player is: his feet, as
 /// an actor's position is its feet, not the camera at his eye.
 #[test]

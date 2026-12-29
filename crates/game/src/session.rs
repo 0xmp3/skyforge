@@ -233,6 +233,9 @@ pub struct SessionConfig<A: AudioOut> {
     /// The third-person camera's zoom at the start: 0 nearest, 1
     /// farthest ([`crate::view::View::zoom`]).
     pub camera_zoom: f32,
+    /// The ini's field of view of the world, which goes over the load
+    /// order's ([`crate::view::world_fov_from_ini`]).
+    pub world_fov: Option<f32>,
     /// The mouse's and the buttons' settings (the ini files' `[Controls]`).
     pub controls: ControlSettings,
     /// Distant LOD (off with `--no-lod`).
@@ -275,6 +278,7 @@ impl<A: AudioOut> Default for SessionConfig<A> {
             fly: false,
             third_person: false,
             camera_zoom: crate::view::View::default().zoom,
+            world_fov: None,
             controls: ControlSettings::default(),
             lod: true,
             audio: None,
@@ -841,10 +845,15 @@ impl<A: AudioOut> Session<A> {
         clear: wgpu::Color,
         config: SessionConfig<A>,
     ) -> Session<A> {
+        let mut camera_settings = crate::view::CameraSettings::read(&world);
+        if let Some(fov) = config.world_fov {
+            camera_settings.world_fov = fov;
+        }
         let mut camera = FlyCamera {
             position: spawn.position,
             yaw: spawn.yaw,
             speed: camera_speed,
+            fov_y: crate::view::vertical_fov(camera_settings.world_fov),
             ..FlyCamera::default()
         };
         if let Some((yaw, pitch)) = config.look {
@@ -908,7 +917,7 @@ impl<A: AudioOut> Session<A> {
                 third_person: config.third_person,
                 zoom: crate::view::clamp_zoom(config.camera_zoom),
             },
-            camera_settings: crate::view::CameraSettings::default(),
+            camera_settings,
             furniture: Default::default(),
             carts: Default::default(),
             ride_heading: None,

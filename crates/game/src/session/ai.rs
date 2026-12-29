@@ -240,7 +240,6 @@ fn blow_effects<A: AudioOut>(
 
 impl<A: AudioOut> Session<A> {
     pub(super) fn start_ai(&mut self, physics: PhysicsData) {
-        self.camera_settings = crate::view::CameraSettings::read(&self.world);
         if !self.ai_on {
             return;
         }
