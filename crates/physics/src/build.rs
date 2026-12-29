@@ -570,8 +570,8 @@ pub fn model_shapes(
 /// The landscape of the cell whose south-west corner is at `origin` (game
 /// units), from its 33 × 33 absolute heights (`row * 33 + col`, row 0
 /// south), as a triangle mesh in Havok units. Squares are split along the
-/// south-west to north-east diagonal, like the drawn landscape, so the
-/// ground stood on is the ground seen. The quadrants `hidden` flags (0
+/// south-west to north-east diagonal and the other one in turn, like the
+/// drawn landscape, so the ground stood on is the ground seen. The quadrants `hidden` flags (0
 /// south-west, 1 south-east, 2 north-west, 3 north-east; the cell's
 /// `XCLC` land flags) are left out, as they are not drawn. `None` for a
 /// wrong height count, or with every quadrant hidden.
@@ -605,8 +605,13 @@ pub fn terrain_shape(
             let se = sw + 1;
             let nw = sw + n;
             let ne = nw + 1;
-            tris.push([sw, se, ne]);
-            tris.push([sw, ne, nw]);
+            if (r + c) % 2 == 0 {
+                tris.push([sw, se, ne]);
+                tris.push([sw, ne, nw]);
+            } else {
+                tris.push([sw, se, nw]);
+                tris.push([se, ne, nw]);
+            }
         }
     }
     if tris.is_empty() {
@@ -917,6 +922,10 @@ mod tests {
         assert!(at(4096.0 + 120.0, 4.0) > to_havok(100.0));
         // Inside the NW triangle: flat.
         assert!(at(4096.0 + 8.0, 120.0).abs() < 1e-4);
+        // The next square east is split the other way: the raised corner is
+        // its south-west one, and its north-east half stays flat.
+        assert!(at(4096.0 + 128.0 + 72.0, 72.0).abs() < 1e-4);
+        assert!(at(4096.0 + 128.0 + 8.0, 8.0) > to_havok(100.0));
         assert!(terrain_shape(glam::Vec2::ZERO, &h[1..], [false; 4]).is_none());
     }
 

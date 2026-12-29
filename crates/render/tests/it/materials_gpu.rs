@@ -66,7 +66,7 @@ fn rgba(levels: &[Vec<Vec<u8>>], w: u32, h: u32, cube: bool) -> TextureUpload {
 }
 
 /// A one-level 2D texture whose texel at (x, y) is `f(x, y)`.
-fn image(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> TextureUpload {
+pub(crate) fn image(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> TextureUpload {
     let f = &f;
     let px: Vec<u8> = (0..h)
         .flat_map(|y| (0..w).flat_map(move |x| f(x, y)))

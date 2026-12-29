@@ -85,12 +85,14 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
         + textureSample(n6, s_land, uv) * in.w1.z
         + textureSample(n7, s_land, uv) * in.w1.w;
 
-    // Tangent frame: u runs east (+X), v runs south (-Y); the normal map's
+    // Tangent frame: u runs east (+X), v runs north (+Y); the normal map's
     // green channel follows +dP/dv (DirectX convention).
     let n_geo = normalize(in.normal);
     let t = normalize(vec3<f32>(1.0, 0.0, 0.0) - n_geo * n_geo.x);
-    let b = -cross(n_geo, t);
-    let t_n = nm.xyz * 2.0 - 1.0;
+    let b = cross(n_geo, t);
+    // The weights can add up to more than one (`layer_weights`).
+    let all = dot(in.w0 + in.w1, vec4<f32>(1.0));
+    let t_n = nm.xyz / max(all, 1e-3) * 2.0 - 1.0;
     let n = normalize(t * t_n.x + b * t_n.y + n_geo * max(t_n.z, 0.0));
 
     var light = ambient_light(n);

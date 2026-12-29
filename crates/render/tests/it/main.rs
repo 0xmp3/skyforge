@@ -13,6 +13,7 @@ mod real_data;
 mod shadows_gpu;
 mod skinning_real;
 mod soft_gpu;
+mod terrain_gpu;
 mod water_gpu;
 
 use std::sync::Mutex;
