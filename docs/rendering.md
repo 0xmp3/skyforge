@@ -523,6 +523,18 @@ inherits from `WhiteRunIntLightingTemplate`: its own ambient (14, 13, 12) gave
 the side of a person away from the fire a quarter of the template's
 (57, 50, 49).
 
+## Both sides of a leaf
+
+A two-sided shape (`SLSF2_Double_Sided`) is lit alike from both sides: its normal is
+the model's, not turned to the eye. A leaf that the sun shines on is bright from
+behind as well. Measured on photographs of the original without mods, ambient
+occlusion and volumetric light: a spruce and two bushes in Riverwood at 14:00 and in
+rain, two bushes by Whiterun's stables. The pattern of light and dark inside them (blocks
+of 10 pixels) goes with the original's at 0.84 on average, 0.76 with the normal turned
+to the eye, and is better in each of the eight. Distant shapes follow the same rule.
+TODO(unverified): two-sided shapes that are no plants, such as cloth, were not
+compared with the original; plants are still too dark in their darkest parts.
+
 ## The directional ambient
 
 A weather's `DALC` (one per time of day), an interior's `XCLL` and a lighting

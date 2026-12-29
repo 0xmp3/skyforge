@@ -539,21 +539,87 @@ fn the_view_model_is_shaded_by_maps_made_anew() {
     }
 }
 
-/// A back face of a two-sided shape is lit by the way it is seen: it does
-/// not shade itself either.
+/// A back face of a two-sided shape is lit as its front is, by the normal it
+/// has: a leaf the sun shines on is bright from below as well. It does not
+/// shade itself either. So it is with a normal map that leans to the sun or
+/// away from it, in the surface's frame or the model's, and in the distance.
 #[test]
 #[ignore = "needs a GPU"]
-fn a_back_face_does_not_shade_itself() {
-    let mut s = Stage::new();
+fn a_back_face_is_lit_as_its_front() {
     let p = |x: f32, y: f32| Vec3::new(x, y, 0.0) * 20_000.0;
-    let corners = [p(-1.0, 1.0), p(1.0, 1.0), p(1.0, -1.0), p(-1.0, -1.0)];
-    let below = s.r.upload_mesh(&quad(corners, Vec3::NEG_Z, 255));
+    // Wound to be seen from below, and looked at from above.
+    let below = [p(-1.0, 1.0), p(1.0, 1.0), p(1.0, -1.0), p(-1.0, -1.0)];
+    let above = [below[3], below[2], below[1], below[0]];
     let camera = over(Vec3::X * 100.0, 5000.0);
-    let floor = (below, s.white);
-    let mut plan = s.floor(floor);
-    maps(&mut plan, &camera, 2048, |_| Some((floor, Vec3::ZERO)));
-    let px = s.shoot(&camera, &plan);
-    assert!(px.iter().all(|v| v.abs_diff(LIT) <= 2), "{:?}", centre(&px));
+    let see = |s: &mut Stage, corners, normal, material| {
+        let mesh = s.r.upload_mesh(&quad(corners, normal, 255));
+        let floor = (mesh, material);
+        let mut plan = s.floor(floor);
+        maps(&mut plan, &camera, 2048, |_| Some((floor, Vec3::ZERO)));
+        s.shoot(&camera, &plan)
+    };
+    let mut s = Stage::new();
+    for (normal, want) in [(Vec3::Z, LIT), (Vec3::NEG_Z, SHADED)] {
+        let white = s.white;
+        let px = see(&mut s, below, normal, white);
+        assert!(
+            px.iter().all(|v| v.abs_diff(want) <= 2),
+            "{normal}: {:?}",
+            centre(&px)
+        );
+    }
+    // Maps that lean by 37 degrees along each axis of the frame; the
+    // model's keep up in green.
+    let mut lights = Vec::new();
+    for (name, model_space, texel) in [
+        ("east", false, [204, 128, 230, 255]),
+        ("west", false, [51, 128, 230, 255]),
+        ("north", false, [128, 204, 230, 255]),
+        ("south", false, [128, 51, 230, 255]),
+        ("model, up", true, [51, 230, 128, 255]),
+        ("model, down", true, [51, 25, 128, 255]),
+    ] {
+        s.r.write_rgba_texture(name, 1, 1, &texel).expect(name);
+        let material = s.r.add_material(&Material {
+            two_sided: true,
+            model_space_normals: model_space,
+            textures: TextureSlots {
+                normal: Some(name.into()),
+                ..TextureSlots::default()
+            },
+            ..Material::default()
+        });
+        let front = centre(&see(&mut s, above, Vec3::Z, material));
+        let back = centre(&see(&mut s, below, Vec3::Z, material));
+        assert!(back.abs_diff(front) <= 2, "{name}: {back}, front {front}");
+        lights.push(front);
+    }
+    // The maps are seen: they do not all give the same light.
+    lights.sort_unstable();
+    assert!(lights[0] + 60 < lights[5], "{lights:?}");
+    let distant = |corners| {
+        let mut s = Stage::new();
+        let id = s.r.upload_lod(&LodShape {
+            mesh: quad(corners, Vec3::Z, 255),
+            cells: Vec::new(),
+            diffuse: None,
+            normal: None,
+            model_space_normals: false,
+            alpha_test: None,
+            two_sided: true,
+            clamp: [wgpu::AddressMode::ClampToEdge; 2],
+            clip_loaded: false,
+            bounds: Aabb {
+                min: Vec3::splat(-20_000.0),
+                max: Vec3::splat(20_000.0),
+            },
+        });
+        s.r.set_lod_ranges(id, std::iter::once(0..6).collect());
+        centre(&s.shoot(&camera, &FramePlan::default()))
+    };
+    let (front, back) = (distant(above), distant(below));
+    assert!(front.abs_diff(LIT) <= 4, "distant: {front}");
+    assert!(back.abs_diff(front) <= 2, "distant: {back}, front {front}");
 }
 
 /// The holes are where the texture has them once it is moved, and a
