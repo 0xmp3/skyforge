@@ -126,7 +126,8 @@ mod tests {
         assert_eq!(at(Vec3::ZERO), at(Vec3::new(-229_376.0, 200_704.0, 9000.0)));
     }
 
-    /// Over black, a linear frame shows the same light as a gamma one.
+    /// Over black and at full strength (a ray without end), a linear frame
+    /// shows the same light as a gamma one; along the way it shows more.
     #[test]
     fn linear_shading_adds_the_same_light() {
         let light = Vec3::new(4.0, 2.0, 1.0);

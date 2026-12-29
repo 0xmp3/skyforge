@@ -181,8 +181,10 @@ fn fade_darkens_and_comes_back() {
 
 #[test]
 fn a_faded_frame_scales_every_light_toward_black() {
-    let mut l = sky_render::Lighting::default();
-    l.air = Some(Vec3::splat(2.0));
+    let mut l = sky_render::Lighting {
+        air: Some(Vec3::splat(2.0)),
+        ..Default::default()
+    };
     l.points.push(sky_render::PointLight {
         position: Vec3::ZERO,
         color: Vec3::ONE,
