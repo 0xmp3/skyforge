@@ -54,6 +54,9 @@ pub struct Grading {
     /// page, a search excerpt: it scales the sunlight). No part of the
     /// grade: it goes to the lighting.
     pub sunlight_scale: f32,
+    /// Share of image spaces in the blend: 0 where a place or weather has
+    /// none.
+    pub graded: f32,
 }
 
 impl Default for Grading {
@@ -66,6 +69,7 @@ impl Default for Grading {
             tint: [0.0; 3],
             tint_amount: 0.0,
             sunlight_scale: 1.0,
+            graded: 0.0,
         }
     }
 }
@@ -87,6 +91,7 @@ impl From<&ImageSpace> for Grading {
             tint: i.tint.color.map(|c| finite(c, 0.0, 1.0)),
             tint_amount: finite(i.tint.amount, 0.0, 1.0),
             sunlight_scale: finite(i.sunlight_scale, 1.0, 16.0),
+            graded: 1.0,
         }
     }
 }
@@ -110,6 +115,7 @@ impl Grading {
             tint,
             tint_amount,
             sunlight_scale: sum(&|g| g.sunlight_scale),
+            graded: sum(&|g| g.graded),
         }
     }
 }
@@ -179,7 +185,9 @@ mod tests {
         };
         assert_eq!(Grading::default().sunlight_scale, 1.0);
         let m = Grading::mix(&[(with(2.0), 0.25), (with(3.0), 0.75)]);
-        assert_eq!(m.sunlight_scale, 2.75);
+        assert_eq!((m.sunlight_scale, m.graded), (2.75, 1.0));
+        let half = Grading::mix(&[(with(2.0), 0.5), (Grading::default(), 0.5)]);
+        assert_eq!(half.graded, 0.5);
         let wild = [f32::NAN, -2.0, 1e30].map(|v| with(v).sunlight_scale);
         assert_eq!(wild, [1.0, 0.0, 16.0]);
     }

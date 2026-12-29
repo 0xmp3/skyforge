@@ -197,6 +197,8 @@ pub struct Renderer {
     place_grade_off: bool,
     /// [`Renderer::set_air_light_off`].
     air_light_off: bool,
+    /// [`Renderer::set_eye_step`].
+    eye_step: Option<f32>,
     /// Light in the air, over the drawn world.
     air_light: air_light_pass::AirLightPass,
     /// The world map is drawn ([`Renderer::set_map_view`]).
@@ -800,6 +802,7 @@ impl Renderer {
             world_hidden: false,
             place_grade_off: false,
             air_light_off: false,
+            eye_step: None,
             air_light,
             map_view: false,
             plain: false,
@@ -855,6 +858,13 @@ impl Renderer {
     /// ([`Lighting::image_space`]), to compare.
     pub fn set_place_grade_off(&mut self, off: bool) {
         self.place_grade_off = off;
+    }
+
+    /// The seconds since the last frame, over which the eye adapts to a
+    /// weather's frames ([`crate::grade::eye_share`]); without them, or
+    /// `None`, each frame stands for itself.
+    pub fn set_eye_step(&mut self, seconds: Option<f32>) {
+        self.eye_step = seconds;
     }
 
     /// Leaves out the light in the air (`bVolumetricLightingEnable=0`).
@@ -2155,7 +2165,10 @@ impl Renderer {
                 final_target,
                 self.color_format,
                 &g.uniform(self.space),
+                self.eye_step.map_or(1.0, crate::grade::eye_share),
             );
+        } else {
+            self.grade.forget_mean();
         }
         // The chosen item of the item menus, over the finished frame: the
         // place's light, fog and grade are not the item view's.

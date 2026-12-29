@@ -29,7 +29,9 @@
 //! no ambient occlusion) in five weathers at three hours each, against this
 //! engine's ungraded frame, on walls, roofs and stones: the mean error is
 //! 6.9 of 255 with it, 12.7 without contrast and 28 around 0.5, and one
-//! exposure ([`WEATHER_EXPOSURE`]) does for all of them.
+//! exposure ([`WEATHER_EXPOSURE`]) does for all of them. The mean follows the
+//! view over [`EYE_SECONDS`], as an eye does. All this is about the colours on
+//! the screen, so a frame shaded in linear light is graded gamma-encoded.
 //!
 //! Image space modifiers (`IMAD`) change the grade with
 //! [`ColorGrade::changed`], and their fade colour covers the result last
@@ -46,6 +48,16 @@ use crate::lights::ShadingSpace;
 
 /// The exposure the original's outdoor frames were measured to have.
 pub const WEATHER_EXPOSURE: f32 = 0.82;
+
+/// Seconds in which the mean contrast scales around goes 1 - 1/e of the way
+/// to a new view's. TODO(unverified): the original adapts too (`HNAM` eye
+/// adaptation speed), how fast was not measured.
+pub const EYE_SECONDS: f32 = 1.0;
+
+/// How much of a new view's mean the eye takes over in `seconds`.
+pub fn eye_share(seconds: f32) -> f32 {
+    1.0 - (-seconds.max(0.0) / EYE_SECONDS).exp()
+}
 
 /// A frame's colour grade.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -108,7 +120,8 @@ impl ColorGrade {
             && self.fade_amount <= 0.0
     }
 
-    /// This grade with `change` on it. Values that are not numbers leave
+    /// This grade with `change` on it; a contrast multiplies the grade's own
+    /// and scales around what that does. Values that are not numbers leave
     /// theirs alone, and the rest stay in a range the frame survives.
     pub fn changed(&self, change: &GradeChange) -> ColorGrade {
         let value = |base: f32, [mult, add]: [f32; 2], max: f32| {
@@ -165,6 +178,9 @@ impl ColorGrade {
     }
 
     pub(crate) fn uniform(&self, space: ShadingSpace) -> GradeUniform {
+        // With an exposure the frame is graded as the screen shows it.
+        let encoded = self.exposure.is_some() && space == ShadingSpace::Linear;
+        let space = if encoded { ShadingSpace::Gamma } else { space };
         GradeUniform {
             grade: [
                 self.saturation.max(0.0),
@@ -180,7 +196,7 @@ impl ColorGrade {
             eye: [
                 self.exposure.unwrap_or(1.0),
                 f32::from(u8::from(self.exposure.is_some())),
-                0.0,
+                f32::from(u8::from(encoded)),
                 0.0,
             ],
         }
@@ -197,7 +213,8 @@ pub(crate) struct GradeUniform {
     pub tint: [f32; 4],
     /// rgb fade colour in the shading space, a its share.
     pub fade: [f32; 4],
-    /// x: exposure, y: 1 when contrast scales around the frame's mean.
+    /// x: exposure, y: 1 when contrast scales around the frame's mean, z: 1
+    /// when the frame is linear and graded gamma-encoded.
     pub eye: [f32; 4],
 }
 
@@ -347,6 +364,27 @@ mod tests {
             ..g
         };
         assert_eq!(seen.uniform(ShadingSpace::Gamma).eye, [0.8, 1.0, 0.0, 0.0]);
+        let linear = seen.uniform(ShadingSpace::Linear);
+        assert_eq!((linear.eye, linear.tint), ([0.8, 1.0, 1.0, 0.0], u.tint));
+    }
+
+    #[test]
+    fn the_eye_takes_its_time() {
+        assert_eq!((eye_share(0.0), eye_share(-1.0)), (0.0, 0.0));
+        // The same after a second, however many frames it had.
+        let after = |frames: i32| (1.0 - eye_share(1.0 / frames as f32)).powi(frames);
+        assert!((after(30) - after(144)).abs() < 1e-4);
+        assert!(after(60) < 0.4 && eye_share(1e9) == 1.0);
+    }
+
+    #[test]
+    fn linear_shading_converts_the_tint() {
+        let g = ColorGrade {
+            tint: Vec3::new(0.1, 0.2, 0.3),
+            tint_amount: 0.1,
+            ..ColorGrade::default()
+        };
+        let u = g.uniform(ShadingSpace::Gamma);
         // Linear shading converts the tint colour.
         let l = g.uniform(ShadingSpace::Linear);
         assert!(l.tint[0] < u.tint[0]);

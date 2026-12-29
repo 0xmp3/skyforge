@@ -144,12 +144,11 @@ pub fn color_grade(g: &Grading) -> ColorGrade {
 /// the brightness of the frame ([`ColorGrade::exposure`]). A weather without
 /// one leaves the frame as it is.
 pub fn weather_grade(g: &Grading) -> ColorGrade {
-    // Blended over the hours, so 1 only nearly.
-    let one = |v: f32| (v - 1.0).abs() < 1e-3;
-    let cinematic = [g.saturation, g.brightness, g.contrast];
-    let none = cinematic.into_iter().all(one) && g.tint_amount < 1e-3 && one(g.sunlight_scale);
+    // Between a weather with one and one without, the exposure goes along
+    // with the contrast.
+    let exposure = 1.0 + (sky_render::grade::WEATHER_EXPOSURE - 1.0) * g.graded;
     ColorGrade {
-        exposure: (!none).then_some(sky_render::grade::WEATHER_EXPOSURE),
+        exposure: (g.graded > 0.0).then_some(exposure),
         ..color_grade(g)
     }
 }
@@ -503,6 +502,7 @@ mod tests {
     fn a_weathers_contrast_is_drawn_and_a_cells_is_not() {
         let g = Grading {
             contrast: 1.4,
+            graded: 1.0,
             ..Grading::default()
         };
         let weather = weather_grade(&g);
@@ -510,9 +510,17 @@ mod tests {
         assert_eq!(weather.exposure, Some(sky_render::grade::WEATHER_EXPOSURE));
         let cell = place_grade(&g);
         assert_eq!((cell.contrast, cell.exposure), (1.0, None));
-        let third = 1.0 / 3.0;
-        let none = Grading::mix(&[(Grading::default(), third); 3]);
-        assert_eq!(weather_grade(&none).exposure, None);
+        assert_eq!(weather_grade(&Grading::default()).exposure, None);
+        // No jump on the way to a weather without an image space.
+        let mut last = weather_grade(&g).apply(Vec3::splat(0.5), 0.4).x;
+        for i in 0..=1000 {
+            let w = i as f32 / 1000.0;
+            let mixed = Grading::mix(&[(g, 1.0 - w), (Grading::default(), w)]);
+            let now = weather_grade(&mixed).apply(Vec3::splat(0.5), 0.4).x;
+            assert!((now - last).abs() < 1e-3, "{last} to {now} at {w}");
+            last = now;
+        }
+        assert!((last - 0.5).abs() < 1e-5);
     }
 
     #[test]

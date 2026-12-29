@@ -643,11 +643,15 @@ water the water's own goes first.
   without volumetric light and ambient occlusion) against the ungraded frame, on
   walls, roofs and stones: mean error 6.9 of 255, against 12.7 without contrast
   and 28 around 0.5. Fitted on four weathers and tried on the fifth it stays
-  between 5.5 and 8.4. The mean is of a grid of 96×54 pixels of the frame, anew
-  every frame. TODO(unverified): the original's eye adapts over time (`HNAM`
-  eye adaptation speed and strength).
+  between 5.5 and 8.4. The mean is of a grid of 96×54 pixels of the frame and
+  follows the view with a time of one second, so a wall does not change its tone
+  as soon as the sky comes into view (TODO(unverified): the original's time,
+  `HNAM` eye adaptation speed and strength). Towards a weather without an image
+  space the exposure fades out with the contrast. `--linear-lighting` frames are
+  graded gamma-encoded here.
 - **Contrast indoors is not drawn**: not compared yet (TODO(unverified)). Water
-  and modifiers scale around 0.5.
+  scales around 0.5. A modifier's contrast multiplies the place's: under a
+  weather around the frame's mean, elsewhere around 0.5 (TODO(unverified)).
 - **Not drawn.** The other `HNAM` HDR values (eye adaptation, bloom, white,
   sky scale) and depth of field. The world map and a menu's own
   scene are drawn without any of it. `--no-image-space` leaves the places'

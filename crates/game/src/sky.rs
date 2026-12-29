@@ -934,6 +934,7 @@ mod tests {
         let mut w = weather();
         w.image_spaces[1].saturation = 1.5;
         w.image_spaces[1].contrast = 2.0;
+        w.image_spaces[1].graded = 1.0;
         let s = sky_state(&w, &Timing::default(), 12.0);
         let got = lighting(&s, Vec::new()).image_space.expect("graded");
         assert_eq!((got.saturation, got.contrast), (1.5, 2.0));
