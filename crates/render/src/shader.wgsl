@@ -85,6 +85,8 @@ const COVER: u32 = 536870912u;
 const MAX_CASCADES: u32 = 4u;
 // The part of a map's half width over which it blends into the next one.
 const CASCADE_BLEND: f32 = 0.1;
+// Texels a look-up may reach from its point.
+const TAPS: f32 = 5.0;
 
 struct SunShadow {
     // World to each map, reverse-Z.
@@ -136,7 +138,7 @@ fn sun_shadow(world: vec3<f32>, n: vec3<f32>) -> f32 {
     // its edge.
     for (var i = 0u; i < maps; i++) {
         let at = abs(sun_map_at(i, world).xy * 2.0 - 1.0);
-        let inside = 1.0 - max(at.x, at.y) - 4.0 * sun_maps.params.w;
+        let inside = 1.0 - max(at.x, at.y) - 2.0 * TAPS * sun_maps.params.w;
         if inside <= 0.0 {
             continue;
         }
@@ -414,7 +416,12 @@ fn vs_cast_skinned(v: VsSkinnedCastIn) -> CasterOut {
 
 @fragment
 fn fs_cast(in: CasterOut) {
-    let alpha = textureSample(t_diffuse, s_tex, in.uv).a * in.alpha * alpha_mip_scale(in.uv);
+    // Raised by the mip level where `shade_fragment` does it.
+    let raise = alpha_mip_scale(in.uv);
+    var alpha = textureSample(t_diffuse, s_tex, in.uv).a * in.alpha;
+    if !has(BLENDED) || has(COVER) {
+        alpha = alpha * raise;
+    }
     if !alpha_passes(mat.flags.y, alpha, mat.params.z) {
         discard;
     }

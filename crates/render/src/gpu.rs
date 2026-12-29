@@ -760,7 +760,7 @@ impl Renderer {
         let sky = sky_pass::SkyPass::new(&device, &frame_layout, color_format);
         let water = water_pass::WaterPass::new(&device, &frame_layout);
         let grade = grade_pass::GradePass::new(&device);
-        let lod = lod_pass::LodPass::new(&device, &frame_layout, &fallbacks.grey);
+        let lod = lod_pass::LodPass::new(&device, &frame_layout, &fallbacks.grey, shadowed);
         let grass = grass_pass::GrassPass::new(&device, &frame_layout, shadowed);
         let precipitation = precipitation_pass::PrecipitationPass::new(&device, &frame_layout);
         let screen_blood = screen_blood_pass::ScreenBloodPass::new(&device);

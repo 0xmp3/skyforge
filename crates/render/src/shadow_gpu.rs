@@ -57,12 +57,18 @@ enum Caster {
     Cut,
 }
 
+/// A shape fainter than this throws no shadow (an actor made invisible, or
+/// most of the way through fading out). TODO(unverified): what the original
+/// does with a faint one's.
+const FAINT: f32 = 0.5;
+
 /// How `m` throws a shadow; `None` when it does not: an effect, water, a
 /// decal (it lies on what does), a shape without `Cast_Shadows`, and one
 /// that is blended without an alpha test to say where it is.
 /// TODO(unverified) for blended shapes: what the original does with them.
 fn caster(m: &Material) -> Option<Caster> {
-    if m.shading != Shading::Lit || !m.casts_shadows || m.decal || m.refraction {
+    if m.shading != Shading::Lit || !m.casts_shadows || m.decal || m.refraction || m.opacity < FAINT
+    {
         return None;
     }
     match (m.alpha.test, m.alpha.blend) {
@@ -297,8 +303,7 @@ impl ShadowPass {
         }
         let shadows = &plan.shadows;
         let layers = shadows.maps.len().min(MAX_CASCADES);
-        let size =
-            (shadows.settings.resolution).clamp(16, device.limits().max_texture_dimension_2d);
+        let size = (shadows.settings.texels()).min(device.limits().max_texture_dimension_2d);
         let anew = layers > 0 && (self.maps.size, self.maps.layers.len()) != (size, layers);
         if anew {
             self.maps = Maps::new(device, size, layers as u32);
@@ -453,6 +458,7 @@ mod tests {
                 lighting_source(supported).into_owned(),
                 super::super::terrain::terrain_source(supported),
                 super::super::grass_pass::grass_source(supported),
+                super::super::lod_pass::lod_source(supported),
             ] {
                 assert_eq!(src.matches("fn sun_shadow(").count(), 1);
                 assert_eq!(src.contains("t_sun_depth"), supported);
@@ -481,6 +487,8 @@ mod tests {
         assert!(SHADER.contains(&format!("const MAX_CASCADES: u32 = {MAX_CASCADES}u;")));
         let blend = crate::shadow::BLEND;
         assert!(SHADER.contains(&format!("const CASCADE_BLEND: f32 = {blend:?};")));
+        let taps = crate::shadow::TAPS;
+        assert!(SHADER.contains(&format!("const TAPS: f32 = {taps:?};")));
     }
 
     #[test]
@@ -505,6 +513,7 @@ mod tests {
         });
         assert_eq!(with(&|m| m.casts_shadows = false), None);
         assert_eq!(with(&|m| m.decal = true), None);
+        assert_eq!(with(&|m| m.opacity = 0.0), None, "invisible");
         assert_eq!(with(&|m| m.shading = Shading::Effect), None);
         assert_eq!(with(&|m| m.shading = Shading::Water), None);
         assert_eq!(with(&|m| m.alpha.blend = glass), None);

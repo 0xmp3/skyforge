@@ -32,9 +32,14 @@ pub const MAX_CASCADES: usize = 4;
 /// is drawn at that depth.
 const CASTER_REACH: f32 = 20_000.0;
 
-/// Texels left free around the covered ball, for the filter's taps and the
-/// step to whole texels.
-const BORDER: f32 = 4.0;
+/// Texels a look-up may reach from its point: the offset off the surface
+/// (2.5) and the filter's taps (2). A map answers only for points as far
+/// inside its edge (`TAPS` in `shader.wgsl`).
+pub const TAPS: f32 = 5.0;
+
+/// Texels left free around the covered ball: the taps' and the step to
+/// whole texels.
+const BORDER: f32 = TAPS + 1.0;
 
 /// The part of the shadow distance over which the shadows fade out.
 const FADE: f32 = 0.1;
@@ -42,6 +47,18 @@ const FADE: f32 = 0.1;
 /// The part of a map's half width over which it blends into the next one
 /// (`CASCADE_BLEND` in `shader.wgsl`).
 pub const BLEND: f32 = 0.1;
+
+/// How far from its map's middle the eye may be, in half widths: clear of
+/// the blend, with some room for what is held beside the line of sight.
+const EYE: f32 = 0.86;
+
+/// Fewest texels along a map's side that show anything. An ini that asks
+/// for fewer is taken to ask for the default.
+const MIN_TEXELS: u32 = 256;
+
+/// Most bytes the maps take together, of 4 a texel: two of 8192. More maps
+/// are made smaller. Ours.
+const MAX_BYTES: u64 = 512 << 20;
 
 /// How far the sun moves before the maps follow it, in radians (0.1
 /// degrees, about a second at the game's usual pace of time).
@@ -75,6 +92,19 @@ impl Default for ShadowSettings {
 }
 
 impl ShadowSettings {
+    /// Texels along the side of the maps as they are made.
+    pub fn texels(&self) -> u32 {
+        let mut size = match self.resolution {
+            0..MIN_TEXELS => ShadowSettings::default().resolution,
+            asked => asked,
+        };
+        let maps = self.reaches().len().max(1) as u64;
+        while size > MIN_TEXELS && u64::from(size).pow(2) * 4 * maps > MAX_BYTES {
+            size /= 2;
+        }
+        size
+    }
+
     /// How far from the eye each map reaches, near to far. Two maps are the
     /// settings' own; more share what lies between in equal ratios.
     pub fn reaches(&self) -> Vec<f32> {
@@ -111,16 +141,19 @@ struct Ball {
 
 impl Ball {
     /// Around the part of a cone up to `reach` from its tip, the cone being
-    /// the one around the view's corners.
+    /// the one around the view's corners. The eye is kept within [`EYE`]:
+    /// at the ball's edge, what is close to it would be looked up in this
+    /// map or the next one by the way the camera turns.
     fn new(camera: &FlyCamera, aspect: f32, reach: f32) -> Ball {
         let up = (camera.fov_y * 0.5).tan();
         let half = up.hypot(up * aspect.max(1e-3)).atan();
-        let (ahead, radius) = if half < std::f32::consts::FRAC_PI_4 {
-            let r = reach * 0.5 / half.cos();
-            (r, r)
-        } else {
-            (reach * half.cos(), reach * half.sin())
-        };
+        // The centre lies on the view's axis. Level with the cone's rim the
+        // ball is smallest; nearer the eye where that would leave the eye
+        // too far out: there `ahead` is EYE times the distance to the rim.
+        let (sin, cos) = half.sin_cos();
+        let k = EYE.powi(-2) - 1.0;
+        let ahead = reach * cos.min(((cos * cos + k).sqrt() - cos) / k);
+        let radius = (reach * cos - ahead).hypot(reach * sin);
         Ball {
             centre: camera.position + camera.forward() * ahead,
             radius,
@@ -133,7 +166,7 @@ impl Cascade {
     /// ball of the widest map, whose depths every map shares: the ground
     /// far below the eye may lie under a near map too.
     fn new(ball: Ball, last: Ball, to_sun: Vec3, resolution: u32) -> Cascade {
-        let size = resolution.max(16) as f32;
+        let size = resolution as f32;
         let centre = ball.centre;
         let radius = ball.radius * size / (size - 2.0 * BORDER);
         let texel = 2.0 * radius / size;
@@ -175,7 +208,7 @@ impl Cascade {
         // Short of the blend, and of the taps and the offset of a point
         // just past it (`sun_through_map`), in this map's larger texels.
         let half = near.view_proj.row(0).truncate().length_recip();
-        let own = 1.0 - BLEND - (BORDER * near.texel + 5.0 * self.texel) / half;
+        let own = 1.0 - BLEND - (TAPS * near.texel + TAPS * self.texel) / half;
         if own <= 0.0 {
             return all;
         }
@@ -202,8 +235,9 @@ impl SunShadows {
         let Some(&last) = balls.last() else {
             return Vec::new();
         };
+        let texels = s.texels();
         (balls.into_iter())
-            .map(|ball| Cascade::new(ball, last, self.to_sun, s.resolution))
+            .map(|ball| Cascade::new(ball, last, self.to_sun, texels))
             .collect()
     }
 }
@@ -321,6 +355,85 @@ mod tests {
         assert_eq!(with(99, 2000.0, 8000.0).len(), MAX_CASCADES);
     }
 
+    #[test]
+    fn a_size_that_shows_nothing_or_fills_the_memory_is_not_made() {
+        let of = |resolution, splits| {
+            ShadowSettings {
+                resolution,
+                splits,
+                ..ShadowSettings::default()
+            }
+            .texels()
+        };
+        assert_eq!((of(0, 2), of(16, 2)), (2048, 2048));
+        assert_eq!((of(256, 2), of(4096, 4)), (256, 4096));
+        assert_eq!((of(8192, 2), of(8192, 4)), (8192, 4096));
+    }
+
+    /// The far map must be given all it can be asked about: points in view
+    /// from cameras of every kind, the map the shader looks them up in, and
+    /// a small thing anywhere from there toward the sun.
+    #[test]
+    fn no_caster_a_map_is_asked_about_is_left_out() {
+        let mut seed = 7u32;
+        let mut rnd = |a: f32, b: f32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            a + (b - a) * (seed >> 8) as f32 / (1 << 24) as f32
+        };
+        let mut asked = 0;
+        for _ in 0..20_000 {
+            let to_sun = Vec3::new(rnd(-1.0, 1.0), rnd(-0.6, 0.6), rnd(0.02, 1.0)).normalize();
+            let c = FlyCamera {
+                pitch: rnd(-1.5, 1.5),
+                fov_y: rnd(20.0, 110.0).to_radians(),
+                ..camera(
+                    Vec3::new(rnd(-9e4, 9e4), rnd(-9e4, 9e4), rnd(-5e3, 5e3)),
+                    rnd(-3.1, 3.1),
+                )
+            };
+            let aspect = rnd(0.6, 3.0);
+            let settings = ShadowSettings {
+                splits: rnd(2.0, 4.99) as u32,
+                ..ShadowSettings::default()
+            };
+            let maps = SunShadows { settings, to_sun }.cascades(&c, aspect);
+            let corner = Vec3::new(rnd(-1.0, 1.0), rnd(-1.0, 1.0), 0.5);
+            let back = c.view_projection(aspect).inverse();
+            let dir = (back.project_point3(corner) - c.position).normalize();
+            let point = c.position + dir * rnd(0.0, 7900.0);
+            // As `sun_shadow` chooses.
+            let inside = |m: &Cascade| {
+                let at = m.view_proj.project_point3(point);
+                1.0 - at.x.abs().max(at.y.abs()) - 2.0 * TAPS / settings.texels() as f32
+            };
+            let Some(first) = maps.iter().position(|m| inside(m) > 0.0) else {
+                panic!("a point in view is in no map");
+            };
+            let blended = inside(&maps[first]) < BLEND && first + 1 < maps.len();
+            for i in [first, first + usize::from(blended)] {
+                if i == 0 {
+                    continue;
+                }
+                asked += 1;
+                let m = &maps[i];
+                // The offset off the surface and the taps, then sunward.
+                let turn = rnd(-3.1, 3.1);
+                let side = to_sun.any_orthonormal_vector();
+                let across = side * turn.cos() + to_sun.cross(side) * turn.sin();
+                let at = point + across * 4.5 * m.texel + to_sun * rnd(0.0, 9000.0);
+                let small = Aabb {
+                    min: at - 0.5,
+                    max: at + 0.5,
+                };
+                assert!(
+                    m.casters(Some(&maps[i - 1])).sees_box(&small),
+                    "map {i}: {at}"
+                );
+            }
+        }
+        assert!(asked > 5000, "{asked}");
+    }
+
     /// Everything in view up to the reach falls inside the map, its depth
     /// between the ends, whichever way the camera looks.
     #[test]
@@ -343,6 +456,40 @@ mod tests {
                         assert!(at.x.abs() <= 1.0 && at.y.abs() <= 1.0, "{at}");
                         assert!((0.0..=1.0).contains(&at.z), "{at}");
                     }
+                }
+            }
+        }
+    }
+
+    /// What is close to the eye (the hands, a held weapon) is the near
+    /// map's alone, whichever way the camera looks: were the eye at its
+    /// edge, the shadows there would change with the yaw.
+    #[test]
+    fn the_near_map_answers_alone_near_the_eye() {
+        let settings = ShadowSettings::default();
+        for (to_sun, fov) in [
+            (Vec3::new(0.0, -0.4, 0.9), 51f32),
+            (Vec3::new(0.9, -0.2, 0.3), 51.0),
+            (sun(), 20.0),
+            (sun(), 65.0),
+            (sun(), 100.0),
+        ] {
+            for (deg, pitch) in (0..360).flat_map(|d| [(d, 0.0), (d, 0.9), (d, -1.4)]) {
+                let c = FlyCamera {
+                    fov_y: fov.to_radians(),
+                    pitch,
+                    ..camera(Vec3::ZERO, (deg as f32).to_radians())
+                };
+                let to_sun = to_sun.normalize();
+                let near = SunShadows { settings, to_sun }.cascades(&c, 16.0 / 9.0)[0];
+                for ahead in [0.0, 30.0, 100.0] {
+                    let at = near.view_proj.project_point3(c.forward() * ahead);
+                    let inside =
+                        1.0 - at.x.abs().max(at.y.abs()) - 2.0 * TAPS / settings.resolution as f32;
+                    assert!(
+                        inside >= BLEND,
+                        "fov {fov}, yaw {deg}, {ahead} ahead: {inside}"
+                    );
                 }
             }
         }

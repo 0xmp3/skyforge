@@ -699,6 +699,8 @@ fn the_shadows_settings_come_from_the_inis() {
     assert_eq!((s.resolution, s.splits), (4096, 2));
     let wild = of("[Display]\nfShadowDistance=1e9\niShadowMapResolution=99999\niNumSplits=70\n");
     assert_eq!((wild.distance, wild.resolution), (20_000.0, 8192));
-    assert_eq!(wild.splits, 4);
+    assert_eq!((wild.splits, wild.texels()), (4, 4096), "512 MB at most");
+    let none = of("[Display]\niShadowMapResolution=-3\n");
+    assert_eq!(none.texels(), 2048, "the default");
     assert!(of("[Display]\nfShadowDistance=0\n").reaches().is_empty());
 }

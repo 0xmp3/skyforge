@@ -297,19 +297,22 @@ sun where nothing in the map lies nearer to it (`shadow.rs`, `shadow_gpu.rs`,
   `fShadowDistance`, `iShadowMapResolution`, `iNumSplits` (the number of maps)
   and `fFirstSliceDistance` (how far the first reaches). Without an ini, the
   High preset's: 2 maps of 2048 texels, to 2000 and 8000 units.
-  `--no-shadows` turns them off.
+  `--no-shadows` turns them off. A size under 256 is taken for the default, and
+  the maps together take at most 512 MB: more or larger ones are halved.
 - **What casts**: lit shapes with `Cast_Shadows` (nif.xml
   `SkyrimShaderPropertyFlags1` bit 9; 97 to 100% of the solid shapes of the
   buildings, clutter, trees, rocks, armor and bodies have it), with the holes of
-  their alpha test. Not decals, effects, water, grass, or what is blended without
-  a test. The landscape casts none: the ini the game writes says
+  their alpha test. Not decals, effects, water, grass, what is blended without
+  a test, or what has faded to less than half (an invisible actor). The landscape casts none: the ini the game writes says
   `bDrawLandShadows=0`. Both sides of a face cast, since many walls and rocks
   are open at the back.
 - **What receives**: the landscape, lit shapes and grass; the sun's light and
-  gloss are dimmed, the ambient and the lamps are not. Distant LOD lies past the
-  distance and has none. By night the moon casts them. Under a sky only.
+  gloss are dimmed, the ambient and the lamps are not. Distant LOD receives
+  what the loaded cells throw on it (they end 8192 units from an eye at a cell's
+  border, short of the Ultra preset's distance) and casts none. By night the moon casts them. Under a sky only.
 - **Still edges**: a map covers the ball around all the camera sees up to its
-  distance, so its texels keep their size as the camera turns; it moves by whole
+  distance, with the eye well inside, so its texels keep their size as the
+  camera turns and what is close stays in the finest map; it moves by whole
   texels; and the sun it is drawn for moves in steps of 0.1 degrees.
 - **Culling**: a map takes what lies over the ground it covers, open toward the
   sun, so a wall behind the eye still shades what is before it. The wider map
@@ -318,12 +321,12 @@ sun where nothing in the map lies nearer to it (`shadow.rs`, `shadow_gpu.rs`,
   for 16 draws no shadows.
 
 Cost on an RX 9070 XT at 1920×1080, recording and drawing together, High
-preset, off and on: Riverwood's street 3.7 and 5.5 ms, over its houses 4.3 and
-6.6, below Whiterun's walls 2.9 and 4.6.
+preset, off and on: Riverwood's street 3.7 and 6.1 ms, over its houses 4.1 and
+6.8, below Whiterun's walls 3.2 and 4.5.
 
 TODO(unverified): the fade over the last tenth of the distance, the softness of
 the edges, the blend between the maps, the sun's step, `Cast_Shadows` on blended
-shapes. Not done: lamps' shadows, indoor ones (`fInteriorShadowDistance`), the
+and faded shapes. Not done: lamps' shadows, indoor ones (`fInteriorShadowDistance`), the
 focus maps (`iNumFocusShadow`), the sun's glint on shaded water.
 
 ## Interior lighting
