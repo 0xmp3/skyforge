@@ -406,6 +406,184 @@ fn the_pass_scales_contrast_around_mid_grey() {
     assert_eq!(frame(2.0)[..3], [0, 0, 0]);
 }
 
+/// A renderer and its target for frames graded with an exposure of 0.8.
+struct Eye {
+    gpu: Gpu,
+    r: Renderer,
+    space: ShadingSpace,
+    ground: sky_render::batch::MeshId,
+    white: sky_render::batch::MaterialId,
+}
+
+impl Eye {
+    fn new(space: ShadingSpace) -> Eye {
+        let gpu = pollster::block_on(Gpu::headless()).expect("gpu");
+        let mut r = Renderer::new(&gpu, Offscreen::FORMAT, space);
+        let ground = r.upload_mesh(&floor(0.0, 9e5, [255; 4]));
+        let white = r.add_material(&plain(true));
+        Eye {
+            gpu,
+            r,
+            space,
+            ground,
+            white,
+        }
+    }
+
+    /// The red above and below the horizon of [`frame`](Self::frame).
+    fn see(&mut self, sky: f32, ground: f32, grade: ColorGrade) -> [u8; 2] {
+        let target = self.frame(sky, ground, grade);
+        let px = target
+            .read_rgba8(&self.gpu.device, &self.gpu.queue)
+            .expect("readback");
+        let at = |y: u32| px[((y * SIZE + SIZE / 2) * 4) as usize];
+        [at(SIZE / 8), at(SIZE * 7 / 8)]
+    }
+
+    /// A sky of `sky` over a ground of `ground` (on the screen, 0..1), half
+    /// the frame each.
+    fn frame(&mut self, sky: f32, ground: f32, grade: ColorGrade) -> Offscreen {
+        let lighting = Lighting {
+            sun_color: Vec3::ZERO,
+            ambient: Vec3::splat(ground),
+            image_space: Some(ColorGrade {
+                exposure: Some(0.8),
+                ..grade
+            }),
+            ..Lighting::default()
+        };
+        let clear = self.space.color(Vec3::splat(sky)).as_dvec3();
+        let clear = wgpu::Color {
+            r: clear.x,
+            g: clear.y,
+            b: clear.z,
+            a: 1.0,
+        };
+        let plan = FramePlan {
+            instances: vec![InstanceRaw::new(Mat4::IDENTITY)],
+            opaque: vec![Batch {
+                mesh: self.ground,
+                material: self.white,
+                instances: 0..1,
+                water: None,
+            }],
+            ..FramePlan::default()
+        };
+        let camera = FlyCamera {
+            position: Vec3::Z * 100.0,
+            ..FlyCamera::default()
+        };
+        let target = Offscreen::new(&self.gpu.device, SIZE, SIZE, self.r.color_format());
+        self.r
+            .render(&target.view, (SIZE, SIZE), &camera, &lighting, &plan, clear);
+        target
+    }
+}
+
+fn near(got: [u8; 2], want: [f32; 2]) -> bool {
+    let off = |g: u8, w: f32| (f32::from(g) - 255.0 * w.clamp(0.0, 1.0)).abs() <= 3.0;
+    off(got[0], want[0]) && off(got[1], want[1])
+}
+
+/// With an exposure, contrast scales around the frame's mean, also under a
+/// tint, and a linear frame looks the same as a gamma one.
+#[test]
+#[ignore = "needs a GPU"]
+fn with_an_exposure_contrast_scales_around_the_frames_mean() {
+    let tint = Vec3::new(1.0, 0.5, 0.5);
+    let tinted = ColorGrade {
+        contrast: 1.5,
+        tint,
+        tint_amount: 0.5,
+        ..ColorGrade::default()
+    };
+    let grades = [1.0, 1.5]
+        .map(|contrast| ColorGrade {
+            contrast,
+            ..ColorGrade::default()
+        })
+        .into_iter()
+        .chain([tinted]);
+    for space in [ShadingSpace::Gamma, ShadingSpace::Linear] {
+        let mut eye = Eye::new(space);
+        for grade in grades.clone() {
+            for (sky, ground) in [(0.3, 0.3), (0.6, 0.2), (0.2, 0.6)] {
+                let got = eye.see(sky, ground, grade);
+                let seen = ColorGrade {
+                    exposure: Some(0.8),
+                    ..grade
+                };
+                let mean = (sky + ground) / 2.0;
+                let want = [sky, ground].map(|c| seen.apply(Vec3::splat(c), mean).x);
+                assert!(
+                    near(got, want),
+                    "{space:?} {grade:?} {sky} {ground}: {got:?}"
+                );
+            }
+        }
+    }
+}
+
+/// However fast the frames come, the eye gets to a brighter view in the end.
+#[test]
+#[ignore = "needs a GPU"]
+fn the_eye_does_not_stop_short_at_high_frame_rates() {
+    let mut eye = Eye::new(ShadingSpace::Gamma);
+    let grade = ColorGrade {
+        contrast: 1.5,
+        ..ColorGrade::default()
+    };
+    // Six times the eye's time at a thousand frames a second.
+    eye.r
+        .set_eye_step(Some(sky_render::grade::EYE_SECONDS / 1000.0));
+    eye.see(0.2, 0.4, grade);
+    for _ in 0..6000 {
+        eye.frame(0.8, 0.4, grade);
+    }
+    let seen = ColorGrade {
+        exposure: Some(0.8),
+        ..grade
+    };
+    let want = seen.apply(Vec3::splat(0.4), 0.6).x;
+    let got = eye.see(0.8, 0.4, grade);
+    assert!(near([0, got[1]], [0.0, want]), "{got:?}, not {want}");
+}
+
+/// The eye takes a new view's brightness over with time: at first the old
+/// mean holds, after a while the new one. A frame without such a grade
+/// makes it start anew.
+#[test]
+#[ignore = "needs a GPU"]
+fn the_eye_adapts_to_a_new_view() {
+    let mut eye = Eye::new(ShadingSpace::Gamma);
+    let grade = ColorGrade {
+        contrast: 1.5,
+        ..ColorGrade::default()
+    };
+    let seen = ColorGrade {
+        exposure: Some(0.8),
+        ..grade
+    };
+    let ground = |mean: f32| seen.apply(Vec3::splat(0.4), mean).x;
+    let is = |got: [u8; 2], mean: f32| near([0, got[1]], [0.0, ground(mean)]);
+    eye.r.set_eye_step(Some(0.0));
+    // The first frame counts at once.
+    assert!(is(eye.see(0.2, 0.4, grade), 0.3));
+    // A bright sky: nothing yet, half the way, all of it.
+    assert!(is(eye.see(0.8, 0.4, grade), 0.3));
+    eye.r
+        .set_eye_step(Some(sky_render::grade::EYE_SECONDS * 2f32.ln()));
+    assert!(is(eye.see(0.8, 0.4, grade), 0.45));
+    eye.r.set_eye_step(Some(60.0));
+    assert!(is(eye.see(0.8, 0.4, grade), 0.6));
+    // Hidden behind a menu's scene, then dark: at once again.
+    eye.r.set_eye_step(Some(0.0));
+    eye.r.set_world_hidden(true);
+    eye.see(0.8, 0.4, grade);
+    eye.r.set_world_hidden(false);
+    assert!(is(eye.see(0.2, 0.4, grade), 0.3));
+}
+
 /// Running image space modifiers grade, tint and cover the world's frame,
 /// above the water too; a hidden world is drawn without them.
 #[test]
