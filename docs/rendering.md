@@ -45,6 +45,25 @@ Landscape is drawn from `LAND`: heights, normals, vertex colours, and the base
 and alpha texture layers per quadrant through `LTEX` → `TXST`. Quadrants
 without a base texture use `dirt02`.
 
+**The land's textures and shape** (`crates/render/src/terrain.rs`), found by laying
+renders beside photographs of the original without mods (Riverwood, Whiterun's
+stables; correlation of the fine detail of open ground):
+
+- Layers add up: each has its opacity as its weight, the base what they leave of 1.
+  Points painted with two layers at full strength are twice as bright. Riverwood's
+  field has bright moss where the data has such points; there the original is 200,
+  214, 114 and this 209, 218, 124 (without grass before it), with each layer covering
+  the ones below it 75, 81, 51.
+- Textures lie with their top to the south: 0.46 of correlation in Riverwood's field,
+  the seven other ways 0.03 at most. Their bumps turn with them.
+- The squares' diagonals alternate: 0.80 instead of 0.63 on a slope by the stables,
+  0.49 instead of 0.42 by the barn. The collision has the same triangles.
+- Footsteps sound of the texture with the most weight; of two at full strength, the
+  upper one (TODO(unverified)).
+
+TODO(unverified): the grass still takes a texture's share with each layer covering
+the ones below, and its height from a smooth surface instead of the triangles.
+
 A child worldspace that uses its parent's land data (`WRLD` `PNAM` bit 0)
 takes the parent's `LAND` for cells that have none of their own. A cell can
 hide quadrants of the land it shows: the low byte of its `XCLC` flags is

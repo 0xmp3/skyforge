@@ -13,8 +13,9 @@
 //!   [`GrassSettings::max_types_per_texture`] grasses (the original's
 //!   `iMaxGrassTypesPerTexure`, 2 by default). UNVERIFIED (which ones).
 //! * A candidate is kept with probability `density / 100` times the weight
-//!   of the grass's texture at the point (the composited layer opacities,
-//!   as the landscape shader blends them). UNVERIFIED (the weight factor).
+//!   of the grass's texture at the point (the layer opacities, each layer
+//!   covering the ones below; the landscape shader adds them up instead).
+//!   UNVERIFIED (the weight factor, and which of the two holds here).
 //! * It moves by up to `position range` units on X and Y, gets a random
 //!   yaw, a scale of `1 ± height range` (all axes with "uniform scaling",
 //!   else Z only) and a brightness of `1 - u * color range`. UNVERIFIED

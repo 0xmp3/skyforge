@@ -1782,22 +1782,6 @@ fn an_abrupt_type_cuts_in_and_a_type_that_does_not_queue_is_dropped() {
     assert_eq!(m.music.current(), Some(gid(DREAD)));
 }
 
-/// The quadratic reference: every layer's share, then the first largest.
-fn top_layer_naive(opacities: &[f32]) -> usize {
-    let mut weights = vec![1.0f32];
-    for &a in opacities {
-        let a = a.clamp(0.0, 1.0);
-        for w in weights.iter_mut() {
-            *w *= 1.0 - a;
-        }
-        weights.push(a);
-    }
-    (0..weights.len()).fold(
-        0,
-        |best, k| if weights[k] > weights[best] { k } else { best },
-    )
-}
-
 #[test]
 fn top_layer_picks_the_layer_that_shows_most() {
     use super::read::top_layer;
@@ -1808,36 +1792,29 @@ fn top_layer_picks_the_layer_that_shows_most() {
     // Half and half: the tie goes to the lower layer.
     assert_eq!(top(&[0.5]), 0);
     assert_eq!(top(&[0.75]), 1);
-    assert_eq!(top(&[1.0, 0.5]), 1);
-    assert_eq!(top(&[1.0, 0.75]), 2);
+    // Layers add up: the lower one shows more here, though half covered in
+    // a painter's eyes.
+    assert_eq!(top(&[0.6, 0.5]), 1);
+    assert_eq!(top(&[1.0, 0.75]), 1);
     assert_eq!(top(&[1.0, 0.25, 0.25]), 1);
+    assert_eq!(top(&[0.25, 0.375]), 0, "the base has as much");
+    assert_eq!(top(&[0.3, 0.4]), 2);
+    // Two at full strength: the upper one.
+    assert_eq!(top(&[1.0, 1.0]), 2);
     // Out-of-range opacities clamp; NaN counts as transparent.
     assert_eq!(top(&[2.0, -1.0]), 1);
     assert_eq!(top(&[f32::NAN]), 0);
-    // Dyadic opacities keep every product exact, so the linear walk must
-    // agree with the quadratic reference everywhere.
-    let steps = [0.0, 0.125, 0.25, 0.5, 0.75, 0.875, 1.0];
-    let mut seed = 0x2545_f491u32;
-    for len in 0..7 {
-        for _ in 0..400 {
-            let o: Vec<f32> = (0..len)
-                .map(|_| {
-                    seed ^= seed << 13;
-                    seed ^= seed >> 17;
-                    seed ^= seed << 5;
-                    steps[seed as usize % steps.len()]
-                })
-                .collect();
-            assert_eq!(top(&o), top_layer_naive(&o), "{o:?}");
-        }
+    // The same as the drawn weights say.
+    for o in [[0.2, 0.7, 0.1], [0.1, 0.2, 0.3], [0.9, 0.0, 0.8]] {
+        let w = sky_render::terrain::layer_weights(&o);
+        assert!(w.iter().all(|v| *v <= w[top(&o)]), "{o:?}");
     }
 }
 
 #[test]
 fn top_layer_is_linear_in_the_layer_count() {
     // A corrupt LAND with tens of thousands of layers must not stall the
-    // reader: the quadratic walk would take minutes here.
-    // Transparent layers leave everything uncovered, so no early stop.
+    // reader.
     let o = vec![0.0f32; 200_000];
     let t = cpu_time::ThreadTime::now();
     for _ in 0..16 {

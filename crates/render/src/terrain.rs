@@ -11,10 +11,12 @@
 //! # Texture blending
 //!
 //! Each quadrant has a base texture plus alpha layers in layer order, each
-//! with an opacity per vertex. Layers are composited like paint: every
-//! layer covers what lies below it by its opacity. The result is turned
-//! into one weight per texture and vertex (they sum to 1), interpolated
-//! across triangles and used as a weighted sum of the texture samples. At
+//! with an opacity per vertex. The opacities are the layers' weights, and
+//! the base has what they leave of 1. They are interpolated across
+//! triangles and used as a weighted sum of the texture samples. Where
+//! several layers are painted at full strength they add up to more than 1:
+//! the bright moss in Riverwood is two such layers. Seen on photographs of
+//! the original beside the data (`docs/rendering.md`, "The land"). At
 //! most [`MAX_TEXTURES`] textures (the base and seven layers, the `ATXT`
 //! layer range 0..=7) are kept; higher layers are dropped.
 //!
@@ -22,12 +24,16 @@
 //!
 //! Textures repeat 24 times per cell side (12 per quadrant), the default
 //! of the original (`fLandTextureTilingMult` 3 × 8 repeats per cell, as
-//! documented by the xLODGen author). `u` grows east and `v` grows south,
-//! so a texture's top edge faces north.
+//! documented by the xLODGen author). `u` grows east and `v` grows north,
+//! so a texture's top edge faces south: of the eight ways it could lie, the
+//! one whose pebbles are where photographs of the original have them.
 //!
-//! TODO(unverified): that orientation is a guess; no public source settles
-//! it (the repeat count and the SW/SE/NW/NE quadrant order are sourced).
-//! Terrain LOD (#25) must use the same convention.
+//! # Squares
+//!
+//! The diagonals of the squares alternate like a chessboard's colours, the
+//! cell's south-west square being split from south-west to north-east. Seen
+//! on photographs too: the bends of a slope are where the original has them.
+//! The collision (`sky_physics::terrain_shape`) splits them the same way.
 //!
 //! # Hidden quadrants
 //!
@@ -161,7 +167,7 @@ impl TerrainMesh {
 
 /// Triangle list for a 17×17 quadrant grid: two counter-clockwise (seen
 /// from above) triangles per square, split along the south-west to
-/// north-east diagonal.
+/// north-east diagonal and the other one in turn.
 pub fn quad_indices() -> Vec<u16> {
     let n = QUAD_GRID as u16;
     let mut out = Vec::with_capacity(16 * 16 * 6);
@@ -171,24 +177,24 @@ pub fn quad_indices() -> Vec<u16> {
             let se = sw + 1;
             let nw = sw + n;
             let ne = nw + 1;
-            out.extend([sw, se, ne, sw, ne, nw]);
+            if (r + c) % 2 == 0 {
+                out.extend([sw, se, ne, sw, ne, nw]);
+            } else {
+                out.extend([sw, se, nw, se, ne, nw]);
+            }
         }
     }
     out
 }
 
-/// Per-texture weights from layer opacities composited bottom to top:
-/// each layer covers everything below it by its opacity. Weights sum to 1.
+/// Per-texture weights from layer opacities: a layer's is its opacity, the
+/// base's what they leave of 1. They can add up to more than 1.
 pub fn layer_weights(opacities: &[f32]) -> [f32; MAX_TEXTURES] {
     let mut w = [0.0f32; MAX_TEXTURES];
-    w[0] = 1.0;
-    for (i, &a) in opacities.iter().take(MAX_TEXTURES - 1).enumerate() {
-        let a = a.clamp(0.0, 1.0);
-        for x in &mut w[..=i] {
-            *x *= 1.0 - a;
-        }
-        w[i + 1] = a;
+    for (w, a) in w[1..].iter_mut().zip(opacities) {
+        *w = a.clamp(0.0, 1.0);
     }
+    w[0] = (1.0 - w[1..].iter().sum::<f32>()).max(0.0);
     w
 }
 
@@ -254,7 +260,7 @@ pub fn build_terrain(input: &TerrainInput) -> TerrainMesh {
                     vertices.push(TerrainVertex {
                         position,
                         normal: normal.to_array(),
-                        uv: [c as f32 * step, (32 - r) as f32 * step],
+                        uv: [c as f32 * step, r as f32 * step],
                         color,
                         weights: [[w[0], w[1], w[2], w[3]], [w[4], w[5], w[6], w[7]]],
                     });
@@ -347,6 +353,22 @@ mod tests {
         }
     }
 
+    /// Neighbouring squares are split along different diagonals.
+    #[test]
+    fn the_diagonals_alternate() {
+        let idx = quad_indices();
+        let n = QUAD_GRID as u16;
+        for (i, square) in idx.chunks(6).enumerate() {
+            let (r, c) = (i as u16 / (n - 1), i as u16 % (n - 1));
+            let sw = r * n + c;
+            // The two corners both triangles have.
+            let both = |p: &u16| square.iter().filter(|q| *q == p).count() == 2;
+            let main = [sw, sw + n + 1].iter().all(both);
+            let other = [sw + 1, sw + n].iter().all(both);
+            assert_eq!((main, other), ((r + c) % 2 == 0, (r + c) % 2 == 1));
+        }
+    }
+
     #[test]
     fn quadrants_share_edges_and_place_vertices_in_world_space() {
         let mut input = flat_input(0.0);
@@ -378,27 +400,25 @@ mod tests {
     fn uvs_tile_24_times_per_cell_and_match_across_quadrants() {
         let m = build_terrain(&flat_input(0.0));
         let v = |q: usize, r: usize, c: usize| m.quads[q].vertices[r * QUAD_GRID + c].uv;
-        assert_eq!(v(0, 0, 0), [0.0, 24.0]);
-        assert_eq!(v(0, 0, 16), [12.0, 24.0]);
-        assert_eq!(v(3, 16, 16), [24.0, 0.0]);
+        assert_eq!(v(0, 0, 0), [0.0, 0.0]);
+        assert_eq!(v(0, 0, 16), [12.0, 0.0]);
+        assert_eq!(v(3, 16, 16), [24.0, 24.0]);
         assert_eq!(v(0, 0, 16), v(1, 0, 0));
         // Whole repeats per cell: edges line up with the neighbour cells.
         assert_eq!(TILES_PER_CELL.fract(), 0.0);
     }
 
     #[test]
-    fn layers_composite_bottom_to_top() {
+    fn layers_add_up_and_the_base_has_what_they_leave() {
         assert_eq!(layer_weights(&[]), [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-        let w = layer_weights(&[0.5, 0.5]);
+        let w = layer_weights(&[0.25, 0.5]);
         assert_eq!(&w[..3], &[0.25, 0.25, 0.5]);
-        // A fully opaque top layer hides everything below.
-        let w = layer_weights(&[0.3, 1.0]);
-        assert_eq!(&w[..3], &[0.0, 0.0, 1.0]);
-        // Opacities are clamped; weights always sum to one.
-        for ops in [[0.2, 0.7, 2.0], [-1.0, 0.4, 0.9]] {
-            let s: f32 = layer_weights(&ops).iter().sum();
-            assert!((s - 1.0).abs() < 1e-6);
-        }
+        // Two at full strength both show, over no base.
+        let w = layer_weights(&[1.0, 1.0]);
+        assert_eq!(&w[..3], &[0.0, 1.0, 1.0]);
+        // Opacities are clamped.
+        let w = layer_weights(&[-1.0, 0.5, 2.0]);
+        assert_eq!(&w[..4], &[0.0, 0.0, 0.5, 1.0]);
         // Layers beyond the eighth texture are dropped.
         let w = layer_weights(&[1.0; 10]);
         assert_eq!(w[7], 1.0);

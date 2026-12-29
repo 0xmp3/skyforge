@@ -525,33 +525,20 @@ impl LandMaterials {
 /// The layer that shows most at a point: 0 is the base texture, `k` the
 /// `k`th alpha layer, given the layers' opacities there bottom to top.
 ///
-/// Later layers cover earlier ones by their opacity, so layer `k` shows by
-/// its own opacity times the uncovered share of every layer above it (the
-/// base by that share alone). Walked from the top with a running coverage
-/// product, this is linear in the layer count: a LAND record can carry any
-/// number of layers. Ties go to the lowest layer.
-pub(crate) fn top_layer<I>(opacities: I) -> usize
-where
-    I: DoubleEndedIterator<Item = f32> + ExactSizeIterator,
-{
-    let mut k = opacities.len();
-    let (mut best, mut best_w) = (0, f32::NEG_INFINITY);
-    // The share of the current layer left uncovered by those above it.
-    let mut uncovered = 1.0f32;
-    for a in opacities.rev() {
-        // Nothing below can show more than what is left uncovered.
-        if uncovered < best_w {
-            return best;
-        }
+/// A layer shows by its opacity and the base by what they leave of 1, as the
+/// land is drawn (`sky_render::terrain::layer_weights`). Between equal
+/// layers the upper one counts, between the base and a layer the base.
+/// TODO(unverified): what the original does with two at full strength.
+pub(crate) fn top_layer(opacities: impl Iterator<Item = f32>) -> usize {
+    let (mut best, mut best_w, mut base) = (0, 0.0, 1.0f32);
+    for (k, a) in (1..).zip(opacities) {
         let a = if a.is_nan() { 0.0 } else { a.clamp(0.0, 1.0) };
-        let w = a * uncovered;
-        if w >= best_w {
-            (best, best_w) = (k, w);
+        if a >= best_w {
+            (best, best_w) = (k, a);
         }
-        uncovered *= 1.0 - a;
-        k -= 1;
+        base -= a;
     }
-    if uncovered >= best_w { 0 } else { best }
+    if base >= best_w { 0 } else { best }
 }
 
 /// The ground materials of exterior cell `(x, y)` of `worldspace`.
