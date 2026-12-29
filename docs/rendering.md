@@ -74,6 +74,19 @@ cell and model, culled per cell, fading out from `--grass-fade-distance`
 `--no-grass` turns it off and `--grass-size` is `iMinGrassSize`. Worldspaces
 flagged "No Grass" (`WRLD` `DATA`, the walled cities) grow none.
 
+A blade is not lit like the ground it stands on. It takes the ambient light its
+model's normals ask for and 0.3 of the sunlight that falls on the ground, whatever
+way it faces. The vanilla models differ: the field grass's normals point sideways
+and down, those of 21 of the 31 models mostly up (forest, rock, reach and fall
+forest grass). Measured on the field grass of Riverwood only, on photographs of
+the original without volumetric light and ambient occlusion: at 7:30 in the shade
+the light on it is 0.43, 0.43, 0.40 there and 0.44, 0.47, 0.52 by the normals; with
+0.3 of the sun, and the weather's contrast drawn, its colour fits in clear weather
+at 14, 18 and 1 o'clock and under clouds at 11 (78, 88, 38 there at 14, 68, 86, 39
+here). TODO(unverified): why 0.3; grass whose normals point up; in rain ours is
+darker (36, 47, 25 against 49, 62, 36); the tundra's grass seen from above,
+photographed with ambient occlusion only, is about 1.7 times as bright here.
+
 The record fields are documented; the placement rule, sway and fade are
 not, and are marked unverified in `sky_world::grass` (#122).
 

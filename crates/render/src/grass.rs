@@ -118,6 +118,10 @@ impl GrassMesh {
     }
 }
 
+/// The share of the sunlight on the ground that a blade takes, whatever way
+/// it faces. Measured on the original (docs/rendering.md).
+pub const GRASS_SUN: f32 = 0.3;
+
 /// `fGrassStartFadeDistance` of the original's high preset.
 pub const DEFAULT_GRASS_FADE_START: f32 = 7000.0;
 /// `fGrassFadeRange`.
@@ -189,6 +193,12 @@ mod tests {
             0.0,
             [1.0; 3],
         )
+    }
+
+    #[test]
+    fn the_shader_has_the_same_share_of_the_sun() {
+        let line = format!("const GRASS_SUN: f32 = {GRASS_SUN:?};");
+        assert!(include_str!("grass.wgsl").contains(&line), "{line}");
     }
 
     #[test]
