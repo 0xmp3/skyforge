@@ -206,6 +206,10 @@ pub struct LodShape {
     /// Alpha-test threshold (0..1) when the shape alpha-tests.
     pub alpha_test: Option<f32>,
     pub two_sided: bool,
+    /// How the textures go on outside 0 to 1, along u and v. The rock of
+    /// distant mountains repeats over many units; the blocks of the terrain
+    /// must not take their far edge in at the near one.
+    pub clamp: [wgpu::AddressMode; 2],
     /// Terrain: hidden per pixel over loaded cells.
     pub clip_loaded: bool,
     pub bounds: Aabb,
@@ -391,6 +395,10 @@ pub fn build_lod(shapes: Vec<SourceShape>, kind: LodKind, block: LodBlock) -> Re
             model_space_normals: m.model_space_normals,
             alpha_test: m.alpha.test.map(|t| t.threshold),
             two_sided: m.two_sided,
+            clamp: match kind {
+                LodKind::Terrain => [wgpu::AddressMode::ClampToEdge; 2],
+                LodKind::Objects | LodKind::Trees => m.clamp,
+            },
             clip_loaded: kind == LodKind::Terrain,
             bounds,
             mesh: packed,

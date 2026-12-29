@@ -224,6 +224,7 @@ fn fake_block(b: LodBlock) -> LoadedLod {
         model_space_normals: true,
         alpha_test: None,
         two_sided: false,
+        clamp: [wgpu::AddressMode::ClampToEdge; 2],
         clip_loaded: true,
         bounds: Aabb {
             min: Vec3::ZERO,

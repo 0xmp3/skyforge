@@ -420,3 +420,26 @@ fn a_reversed_fade_carries_on_from_where_it_was() {
     assert!(f.is_empty());
     assert_eq!(f.iter(0).count(), 0);
 }
+
+/// The rock of distant mountains repeats, as its material says; the
+/// terrain's blocks do not, whatever theirs says.
+#[test]
+fn objects_keep_their_texture_modes_and_terrain_clamps() {
+    use wgpu::AddressMode::{ClampToEdge, Repeat};
+    let b = LodBlock::new(4, 0, 0);
+    let of = |kind, clamp| {
+        let mesh = Mesh {
+            positions: vec![[0.0; 3], [100.0, 0.0, 0.0], [0.0, 100.0, 0.0]],
+            indices: vec![0, 1, 2],
+            ..Mesh::default()
+        };
+        let mut s = shape(mesh, false);
+        s.material.clamp = clamp;
+        let m = build_lod(vec![s], kind, b).expect("build");
+        m.shapes[0].clamp
+    };
+    for clamp in [[Repeat; 2], [ClampToEdge, Repeat], [ClampToEdge; 2]] {
+        assert_eq!(of(LodKind::Objects, clamp), clamp);
+        assert_eq!(of(LodKind::Terrain, clamp), [ClampToEdge; 2]);
+    }
+}

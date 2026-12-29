@@ -11,7 +11,7 @@ use sky_render::material::{
 };
 use sky_render::texture::{ROW_ALIGN, UploadLevel};
 use sky_render::{
-    FlyCamera, Gpu, Indices, Lighting, Offscreen, PackedMesh, Renderer, ShadingSpace,
+    Aabb, FlyCamera, Gpu, Indices, Lighting, Offscreen, PackedMesh, Renderer, ShadingSpace,
     TextureUpload, Vertex,
 };
 
@@ -446,4 +446,85 @@ fn a_mipmapped_bc_texture_uploads_decoded_without_bc_support() {
     let centre = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
     let c = &px[centre..centre + 4];
     assert!(c[0] > 2 * c[1].max(c[2]), "the quad is not red: {c:?}");
+}
+
+/// A distant shape's texture goes on past its edge when the shape says so,
+/// and stops there when it does not: seen where the coordinates are 1.25,
+/// on a texture dark on its left half and bright on its right.
+#[test]
+#[ignore = "needs a GPU"]
+fn a_distant_shapes_texture_repeats_only_when_it_says_so() {
+    use sky_render::lod::LodShape;
+    use wgpu::AddressMode::{ClampToEdge, Repeat};
+    let gpu = pollster::block_on(Gpu::headless()).expect("gpu");
+    for (u, v, want) in [
+        (Repeat, Repeat, 0),
+        (Repeat, ClampToEdge, 0),
+        (ClampToEdge, Repeat, 255),
+        (ClampToEdge, ClampToEdge, 255),
+    ] {
+        let mut r = Renderer::new(&gpu, Offscreen::FORMAT, ShadingSpace::Gamma);
+        let half: Vec<u8> = (0..8 * 8)
+            .flat_map(|i| [if i % 8 < 4 { 0 } else { 255 }, 255, 255, 255])
+            .collect();
+        r.write_rgba_texture("half", 8, 8, &half).expect("texture");
+        let corner = |x: f32, y: f32| Vertex {
+            position: [x * 500.0, y * 500.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            tangent: [1.0, 0.0, 0.0, 1.0],
+            uv: [1.25, 0.5],
+            color: [255; 4],
+        };
+        let big = Aabb {
+            min: Vec3::splat(-1000.0),
+            max: Vec3::splat(1000.0),
+        };
+        let id = r.upload_lod(&LodShape {
+            mesh: PackedMesh {
+                vertices: vec![
+                    corner(-1.0, -1.0),
+                    corner(1.0, -1.0),
+                    corner(1.0, 1.0),
+                    corner(-1.0, 1.0),
+                ],
+                indices: Indices::new([0, 1, 2, 0, 2, 3], 4),
+                bounds: Some(big),
+                transform: Mat4::IDENTITY,
+            },
+            cells: Vec::new(),
+            diffuse: Some("half".into()),
+            normal: None,
+            model_space_normals: false,
+            alpha_test: None,
+            two_sided: false,
+            clamp: [u, v],
+            clip_loaded: false,
+            bounds: big,
+        });
+        r.set_lod_ranges(id, std::iter::once(0..6).collect());
+        let camera = FlyCamera {
+            position: Vec3::new(0.0, 0.0, 100.0),
+            pitch: -FlyCamera::PITCH_LIMIT,
+            ..FlyCamera::default()
+        };
+        let lighting = Lighting {
+            sun_color: Vec3::ZERO,
+            ambient: Vec3::ONE,
+            ..Lighting::default()
+        };
+        let target = Offscreen::new(&gpu.device, 16, 16, r.color_format());
+        r.render(
+            &target.view,
+            (16, 16),
+            &camera,
+            &lighting,
+            &FramePlan::default(),
+            wgpu::Color::BLACK,
+        );
+        let px = target
+            .read_rgba8(&gpu.device, &gpu.queue)
+            .expect("readback");
+        let i = (8 * 16 + 8) * 4;
+        assert_eq!((px[i], px[i + 1]), (want, 255), "{u:?} {v:?}");
+    }
 }

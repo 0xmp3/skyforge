@@ -173,6 +173,7 @@ struct GpuLod {
     base: LodShapeUniform,
     diffuse: Option<String>,
     normal: Option<String>,
+    clamp: [wgpu::AddressMode; 2],
     two_sided: bool,
     bind_group: wgpu::BindGroup,
     complete: bool,
@@ -210,7 +211,8 @@ pub(super) struct LodPass {
     /// Back-face culled and two-sided.
     pipelines: Option<[wgpu::RenderPipeline; 2]>,
     tree_pipeline: Option<wgpu::RenderPipeline>,
-    sampler: wgpu::Sampler,
+    /// By whether u and whether v repeats ([`sampler_index`]).
+    samplers: [wgpu::Sampler; 4],
     mask_buffer: wgpu::Buffer,
     mask_layout: wgpu::BindGroupLayout,
     mask_group: wgpu::BindGroup,
@@ -271,15 +273,21 @@ impl LodPass {
             label: Some("lod"),
             source: wgpu::ShaderSource::Wgsl(lod_shader_source().into()),
         });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("lod"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 8,
-            ..wgpu::SamplerDescriptor::default()
+        let samplers = std::array::from_fn(|i| {
+            let mode = |repeats| match repeats {
+                true => wgpu::AddressMode::Repeat,
+                false => wgpu::AddressMode::ClampToEdge,
+            };
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("lod"),
+                address_mode_u: mode(i & 1 != 0),
+                address_mode_v: mode(i & 2 != 0),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                anisotropy_clamp: 8,
+                ..wgpu::SamplerDescriptor::default()
+            })
         });
         let mask = LodMaskUniform::new((0, 0), []);
         let mask_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -305,7 +313,7 @@ impl LodPass {
             shader,
             pipelines: None,
             tree_pipeline: None,
-            sampler,
+            samplers,
             mask_buffer,
             mask_layout,
             mask_group,
@@ -491,6 +499,15 @@ impl LodPass {
     }
 }
 
+/// Which of [`LodPass::samplers`] goes with `clamp`.
+fn sampler_index([u, v]: [wgpu::AddressMode; 2]) -> usize {
+    let repeats = |m| usize::from(m != wgpu::AddressMode::ClampToEdge);
+    repeats(u) | repeats(v) << 1
+}
+
+/// Trees are cut from an atlas: nothing of a neighbour comes in.
+const TREE_CLAMP: [wgpu::AddressMode; 2] = [wgpu::AddressMode::ClampToEdge; 2];
+
 fn mask_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -523,8 +540,10 @@ impl Renderer {
         &self,
         diffuse: Option<&String>,
         normal: Option<&String>,
+        clamp: [wgpu::AddressMode; 2],
         uniform: &wgpu::Buffer,
     ) -> (wgpu::BindGroup, bool) {
+        let sampler = &self.lod.samplers[sampler_index(clamp)];
         let mut complete = true;
         let mut pick = |path: Option<&String>, fallback: &wgpu::TextureView, color: bool| match path
         {
@@ -554,7 +573,7 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.lod.sampler),
+                    resource: wgpu::BindingResource::Sampler(sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -590,8 +609,12 @@ impl Renderer {
                 contents: bytemuck::bytes_of(&base),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
-        let (bind_group, complete) =
-            self.lod_bind_group(shape.diffuse.as_ref(), shape.normal.as_ref(), &uniform);
+        let (bind_group, complete) = self.lod_bind_group(
+            shape.diffuse.as_ref(),
+            shape.normal.as_ref(),
+            shape.clamp,
+            &uniform,
+        );
         let gpu = GpuLod {
             bounds: shape.bounds,
             vertices,
@@ -602,6 +625,7 @@ impl Renderer {
             base,
             diffuse: shape.diffuse.clone(),
             normal: shape.normal.clone(),
+            clamp: shape.clamp,
             two_sided: shape.two_sided,
             bind_group,
             complete,
@@ -651,7 +675,7 @@ impl Renderer {
                 continue;
             };
             let (group, complete) =
-                self.lod_bind_group(s.diffuse.as_ref(), s.normal.as_ref(), &s.uniform);
+                self.lod_bind_group(s.diffuse.as_ref(), s.normal.as_ref(), s.clamp, &s.uniform);
             if let Some(Some(s)) = self.lod.shapes.get_mut(id.0 as usize) {
                 s.bind_group = group;
                 s.complete = complete;
@@ -727,7 +751,8 @@ impl Renderer {
                 contents: bytemuck::bytes_of(&LodShapeUniform::trees()),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
-        let (bind_group, complete) = self.lod_bind_group(Some(&trees.atlas), None, &uniform);
+        let (bind_group, complete) =
+            self.lod_bind_group(Some(&trees.atlas), None, TREE_CLAMP, &uniform);
         let gpu = GpuTrees {
             bounds: trees.bounds,
             uniform,
@@ -791,7 +816,8 @@ impl Renderer {
             let Some(Some(t)) = self.lod.trees.get(id.0 as usize) else {
                 continue;
             };
-            let (group, complete) = self.lod_bind_group(Some(&t.atlas), None, &t.uniform);
+            let (group, complete) =
+                self.lod_bind_group(Some(&t.atlas), None, TREE_CLAMP, &t.uniform);
             if let Some(Some(t)) = self.lod.trees.get_mut(id.0 as usize) {
                 t.bind_group = group;
                 t.complete = complete;
@@ -873,6 +899,7 @@ mod tests {
             model_space_normals: true,
             alpha_test: Some(0.5),
             two_sided: false,
+            clamp: [wgpu::AddressMode::ClampToEdge; 2],
             clip_loaded: true,
             bounds: crate::mesh::Aabb {
                 min: glam::Vec3::ZERO,
