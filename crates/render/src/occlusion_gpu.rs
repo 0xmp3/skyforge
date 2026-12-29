@@ -92,11 +92,12 @@ impl OcclusionPass {
                 cache: None,
             })
         };
-        // The frame times what is left of its light; its alpha stays.
+        // The frame times what is left of its light (the shader's alpha),
+        // plus the fog's part back; the frame's alpha stays.
         let dim = wgpu::BlendState {
             color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Dst,
-                dst_factor: wgpu::BlendFactor::Zero,
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::SrcAlpha,
                 operation: wgpu::BlendOperation::Add,
             },
             alpha: wgpu::BlendComponent {

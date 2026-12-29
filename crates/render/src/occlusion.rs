@@ -23,7 +23,7 @@ use crate::camera::FlyCamera;
 /// Units around a point that can take its light.
 pub const OCCLUSION_REACH: f32 = 50.0;
 /// How strongly they do.
-pub const OCCLUSION_STRENGTH: f32 = 2.3;
+pub const OCCLUSION_STRENGTH: f32 = 2.6;
 /// The sine by which something has to rise above a surface to count: bumps
 /// and the edges between flat triangles do not.
 pub const OCCLUSION_BIAS: f32 = 0.2;

@@ -2,7 +2,7 @@
 // declaration and `apply_fog` come before this (`occlusion_source`).
 //
 // `fs_occlude` looks around each pixel in the depth buffer, `fs_darken`
-// smooths that and multiplies the frame by it.
+// smooths that and darkens the frame by it, all but the fog in it.
 
 struct Occlusion {
     // x: tangent of half the vertical field of view, y: aspect ratio, z: near
@@ -123,13 +123,13 @@ fn fs_darken(in: OccOut) -> @location(0) vec4<f32> {
             weight += w;
         }
     }
-    // Only what comes from the surface: the fog before it is not darkened.
-    let far = frame.eye.xyz + vec3<f32>(length(seen_at(p, size)), 0.0, 0.0);
-    let clear = apply_fog(vec3<f32>(1.0), far).r - apply_fog(vec3<f32>(0.0), far).r;
-    var left = 1.0 - sum / max(weight, 1e-3) * clear;
+    var left = 1.0 - sum / max(weight, 1e-3);
     // Measured on the colours of the screen.
     if frame.counts.y == 1u {
         left = pow(left, 2.2);
     }
-    return vec4<f32>(vec3<f32>(left), 1.0);
+    // The blend is this colour plus the frame times this alpha. The fog before
+    // the surface is not darkened: its part of the frame is given back.
+    let far = frame.eye.xyz + vec3<f32>(length(seen_at(p, size)), 0.0, 0.0);
+    return vec4<f32>(apply_fog(vec3<f32>(0.0), far) * (1.0 - left), left);
 }

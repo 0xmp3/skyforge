@@ -348,20 +348,21 @@ Corners, gaps and the inside of plants are darker (`crates/render/src/occlusion.
 12 looks around each pixel in the depth buffer within 50 units, smoothed over 4×4
 pixels of like depth, multiplied onto the opaque frame before water, blended
 surfaces and particles. What stands farther off than the reach takes no light, so
-nobody has a dark rim before a wall, and the fog before a corner stays. Everywhere
-but on the map; `bSAOEnable=0` in the game's inis or `--no-occlusion` leaves it out.
+nobody has a dark rim before a wall, and the fog before a corner stays. Only on the
+world: not on the maps, a menu's own scene, the item view, the close up, or the arms
+and weapon in first person. `bSAOEnable=0` in the game's inis or `--no-occlusion` leaves it out.
 
 Measured on 17 pairs of photographs of the original, without mods, with the setting
 on and off. It darkens the lit surface as a whole, also in lamplight and sunlight,
 before the weather's contrast. Per pixel in four of the pairs (two corners of the
-Bannered Mare, a barn from two distances) the original's darkening is 0.9 to 1.1
-times ours. Brightness left, there and here: earth 1.02 and 1.01, a barrel among
-others 0.79 and 0.78, a wall between posts 0.92 and 0.90. Where nothing was fitted,
-Riverwood's grass keeps 0.82 there and 0.85 here at 11:00. Cost on an RX 9070 XT at
-1920×1080: about 0.45 ms.
+Bannered Mare, a barn from two distances) the original's darkening is 0.85 to 1.1
+times ours. Brightness left, there and here: earth 1.02 and 1.02, a barrel among
+others 0.79 and 0.82, a wall between posts 0.92 and 0.91. Where nothing was fitted,
+Riverwood's grass keeps 0.82 there and 0.83 here at 11:00. Cost on an RX 9070 XT at
+1920×1080: about half a ms.
 
 TODO(unverified): the very brightest surfaces, where the original's is weaker; the
-narrowest corners, where it is stronger (a wall behind a chair 0.68 there, 0.89
+narrowest corners, where it is stronger (a wall behind a chair 0.68 there, 0.88
 here). Ground under grass is darker here, since grass grows more evenly.
 
 ## Light in the air
@@ -626,8 +627,8 @@ surface; with several, the lowest one over the eye):
   sunlight scale of its image space for the hour (`HNAM`, seventh float; 2.5 to
   2.8 in clear weather) where it lights surfaces. Measured on photographs of the
   original without mods, volumetric light and ambient occlusion: a roof in full
-  sun at 11:30 is 145, 146, 117 there and 146, 149, 121 here, with everything on
-  this page; without the scale it is little more than half as bright.
+  sun at 11:30 is 145, 146, 117 there and 146, 149, 121 here, both effects off
+  here too; without the scale it is little more than half as bright.
   TODO(unverified): the water, its glint and precipitation take the plain colour;
   interiors' image spaces have a scale too, not compared yet.
 - **The surface from below.** What is above shows through the circle of
