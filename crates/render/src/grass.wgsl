@@ -4,10 +4,13 @@
 //
 // One draw per grass model and cell, instanced: an instance is a root
 // position, a yaw about its up axis (the ground normal for grass that fits
-// the slope), a scale, a tint and a sway phase. Lighting is the ground's:
-// ambient plus sun on the up axis, so both faces of a blade are lit alike
-// and a field has no dark backs. Instances fade out with distance by
-// shrinking into the ground and by a rising alpha threshold.
+// the slope), a scale, a tint and a sway phase. Instances fade out with
+// distance by shrinking into the ground and by a rising alpha threshold.
+//
+// A blade takes the ambient light its model's normals ask for (sideways and
+// down in the vanilla models, so the dim light from below) and, whatever way
+// it faces, `GRASS_SUN` of the sunlight on the ground. Both faces are lit
+// alike. Measured on photographs of the original (docs/rendering.md).
 //
 // UNVERIFIED against the original: the sway (shape, amplitude, how the
 // wave period maps to a speed) and the fade look.
@@ -29,6 +32,8 @@ struct GrassFrame {
 
 // Sway of the tips in a light breeze, as a share of the model height.
 const GRASS_SWAY: f32 = 0.06;
+// The share of the sunlight on the ground that a blade takes; in grass.rs.
+const GRASS_SUN: f32 = 0.3;
 
 struct GrassIn {
     @location(0) position: vec3<f32>,
@@ -49,6 +54,7 @@ struct GrassOut {
     @location(2) color: vec3<f32>,
     @location(3) up: vec3<f32>,
     @location(4) fade: f32,
+    @location(5) normal: vec3<f32>,
 };
 
 fn grass_srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -99,6 +105,8 @@ fn vs_grass(v: GrassIn) -> GrassOut {
     }
     o.color = rgb;
     o.up = up;
+    let m = v.normal;
+    o.normal = side * (c * m.x - s * m.y) + fwd * (s * m.x + c * m.y) + up * m.z;
     o.fade = fade;
     return o;
 }
@@ -116,8 +124,10 @@ fn fs_grass(in: GrassOut) -> @location(0) vec4<f32> {
         discard;
     }
     let n = normalize(in.up);
-    var light = ambient_light(n);
-    light += frame.sun_color.rgb * max(dot(n, frame.to_sun.xyz), 0.0) * sun_shadow(in.world, n);
+    // Where a triangle's normals cancel out, the ground's.
+    let own = select(n, normalize(in.normal), dot(in.normal, in.normal) > 1e-6);
+    var light = ambient_light(own);
+    light += frame.sun_color.rgb * max(dot(n, frame.to_sun.xyz), 0.0) * GRASS_SUN * sun_shadow(in.world, n);
     let albedo = base.rgb * in.color;
     return vec4<f32>(apply_fog(albedo * max(light, vec3<f32>(0.0)), in.world), 1.0);
 }
