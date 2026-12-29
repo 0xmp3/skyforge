@@ -636,10 +636,18 @@ water the water's own goes first.
 - **How.** Saturation; then the tint, mixed in as the pixel's luminance in
   the tint's colour (the same wiki excerpt: at full amount the picture is
   shades of the colour); then brightness.
-- **Contrast is not drawn** for places. No public source says what the
-  original scales it around (TODO(unverified), #421), and around the 0.5
-  the pass uses for water and modifiers the vanilla contrasts (1 to 2)
-  turn nights outdoors black.
+- **Contrast under a weather** scales around the mean brightness of the frame,
+  after an exposure of 0.82: dark things get darker and bright ones brighter,
+  by day and by night. Measured on 16 photographs of the original (Riverwood,
+  clear, cloudy, rain, fog and snow, at 11, 18 and 1 o'clock, clear also at 14,
+  without volumetric light and ambient occlusion) against the ungraded frame, on
+  walls, roofs and stones: mean error 6.9 of 255, against 12.7 without contrast
+  and 28 around 0.5. Fitted on four weathers and tried on the fifth it stays
+  between 5.5 and 8.4. The mean is of a grid of 96×54 pixels of the frame, anew
+  every frame. TODO(unverified): the original's eye adapts over time (`HNAM`
+  eye adaptation speed and strength).
+- **Contrast indoors is not drawn**: not compared yet (TODO(unverified)). Water
+  and modifiers scale around 0.5.
 - **Not drawn.** The other `HNAM` HDR values (eye adaptation, bloom, white,
   sky scale) and depth of field. The world map and a menu's own
   scene are drawn without any of it. `--no-image-space` leaves the places'

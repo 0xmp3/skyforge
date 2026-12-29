@@ -406,6 +406,48 @@ fn the_pass_scales_contrast_around_mid_grey() {
     assert_eq!(frame(2.0)[..3], [0, 0, 0]);
 }
 
+/// With an exposure, contrast scales around the frame's mean: a flat frame
+/// only gets the exposure, however dark it is.
+#[test]
+#[ignore = "needs a GPU"]
+fn with_an_exposure_a_flat_frame_keeps_its_tone() {
+    let gpu = pollster::block_on(Gpu::headless()).expect("gpu");
+    let mut r = Renderer::new(&gpu, Offscreen::FORMAT, ShadingSpace::default());
+    let target = Offscreen::new(&gpu.device, SIZE, SIZE, r.color_format());
+    let mut frame = |v: f64, contrast| {
+        let grade = ColorGrade {
+            contrast,
+            exposure: Some(0.8),
+            ..ColorGrade::default()
+        };
+        let lighting = Lighting {
+            image_space: Some(grade),
+            ..Lighting::default()
+        };
+        let flat = wgpu::Color {
+            r: v,
+            g: v,
+            b: v,
+            a: 1.0,
+        };
+        let (camera, plan) = (FlyCamera::default(), FramePlan::default());
+        r.render(&target.view, (SIZE, SIZE), &camera, &lighting, &plan, flat);
+        let px = target
+            .read_rgba8(&gpu.device, &gpu.queue)
+            .expect("readback");
+        middle(px.as_chunks::<4>().0)[0]
+    };
+    for (v, want) in [(0.1, 20), (0.5, 102), (0.9, 184)] {
+        for contrast in [1.0, 2.0] {
+            let got = frame(v, contrast);
+            assert!(
+                got.abs_diff(want) <= 2,
+                "{v} at {contrast}: {got}, not {want}"
+            );
+        }
+    }
+}
+
 /// Running image space modifiers grade, tint and cover the world's frame,
 /// above the water too; a hidden world is drawn without them.
 #[test]

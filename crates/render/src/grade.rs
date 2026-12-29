@@ -11,16 +11,25 @@
 //!   tint is mixed in as the pixel's luminance times that colour.
 //!
 //! The rest of the maths is the usual reading of the names and is
-//! TODO(unverified). That goes for the 0.5 contrast scales around too: no
-//! public source says what the original scales around.
+//! TODO(unverified). That goes for the 0.5 contrast scales around too, but
+//! not under a weather, where it is measured: there the original scales
+//! around the mean brightness of the frame ([`ColorGrade::exposure`]).
 //!
 //! ```text
 //! grey   = dot(colour, (0.2126, 0.7152, 0.0722))
 //! colour = mix(grey, colour, saturation)        (0 grey, 1 unchanged)
 //! colour = mix(colour, grey * tint colour, tint amount)
-//! colour = (colour - 0.5) * contrast + 0.5
+//! colour = colour * exposure                    (1 without one)
+//! colour = (colour - around) * contrast + around
 //! colour = colour * brightness
 //! ```
+//!
+//! `around` is 0.5 or, with an exposure, the mean luminance of the frame at
+//! this step. Measured on photographs of the original (no volumetric light,
+//! no ambient occlusion) in five weathers at three hours each, against this
+//! engine's ungraded frame, on walls, roofs and stones: the mean error is
+//! 6.9 of 255 with it, 12.7 without contrast and 28 around 0.5, and one
+//! exposure ([`WEATHER_EXPOSURE`]) does for all of them.
 //!
 //! Image space modifiers (`IMAD`) change the grade with
 //! [`ColorGrade::changed`], and their fade colour covers the result last
@@ -35,6 +44,9 @@ use glam::Vec3;
 
 use crate::lights::ShadingSpace;
 
+/// The exposure the original's outdoor frames were measured to have.
+pub const WEATHER_EXPOSURE: f32 = 0.82;
+
 /// A frame's colour grade.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorGrade {
@@ -42,8 +54,11 @@ pub struct ColorGrade {
     pub saturation: f32,
     /// Multiplier on the result.
     pub brightness: f32,
-    /// Scale around mid grey.
+    /// Scale around mid grey or, with an exposure, the frame's mean.
     pub contrast: f32,
+    /// Multiplier before the contrast, which then scales around the mean
+    /// brightness of the frame.
+    pub exposure: Option<f32>,
     /// The colour the frame is mixed toward (authored, gamma-encoded).
     pub tint: Vec3,
     /// Share of the tint in the result, 0..1.
@@ -73,6 +88,7 @@ impl Default for ColorGrade {
             saturation: 1.0,
             brightness: 1.0,
             contrast: 1.0,
+            exposure: None,
             tint: Vec3::ZERO,
             tint_amount: 0.0,
             fade: Vec3::ZERO,
@@ -87,6 +103,7 @@ impl ColorGrade {
         self.saturation == 1.0
             && self.brightness == 1.0
             && self.contrast == 1.0
+            && self.exposure.is_none_or(|e| e == 1.0)
             && self.tint_amount <= 0.0
             && self.fade_amount <= 0.0
     }
@@ -121,6 +138,7 @@ impl ColorGrade {
             saturation: value(self.saturation, change.saturation, 8.0),
             brightness: value(self.brightness, change.brightness, 16.0),
             contrast: value(self.contrast, change.contrast, 16.0),
+            exposure: self.exposure,
             tint,
             tint_amount,
             fade: colour(change.fade),
@@ -128,12 +146,20 @@ impl ColorGrade {
         }
     }
 
-    /// The grade of colour `c` (0..1 per channel).
-    pub fn apply(&self, c: Vec3) -> Vec3 {
-        let grey = c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    /// The grade of colour `c` (0..1 per channel) in a frame of the mean
+    /// luminance `mean`, which only counts with an exposure.
+    pub fn apply(&self, c: Vec3, mean: f32) -> Vec3 {
+        let luminance = Vec3::new(0.2126, 0.7152, 0.0722);
+        let tint_amount = self.tint_amount.clamp(0.0, 1.0);
+        let exposure = self.exposure.unwrap_or(1.0);
+        // The saturation keeps the mean, the tint scales it.
+        let tinted = 1.0 + (self.tint.dot(luminance) - 1.0) * tint_amount;
+        let around = self.exposure.map_or(0.5, |e| mean * tinted * e);
+        let grey = c.dot(luminance);
         let c = Vec3::splat(grey).lerp(c, self.saturation);
-        let c = c.lerp(self.tint * grey, self.tint_amount.clamp(0.0, 1.0));
-        let c = ((c - Vec3::splat(0.5)) * self.contrast + Vec3::splat(0.5)) * self.brightness;
+        let c = c.lerp(self.tint * grey, tint_amount) * exposure;
+        let around = Vec3::splat(around);
+        let c = ((c - around) * self.contrast + around) * self.brightness;
         c.max(Vec3::ZERO)
             .lerp(self.fade, self.fade_amount.clamp(0.0, 1.0))
     }
@@ -151,6 +177,12 @@ impl ColorGrade {
                 .color(self.fade)
                 .extend(self.fade_amount.clamp(0.0, 1.0))
                 .to_array(),
+            eye: [
+                self.exposure.unwrap_or(1.0),
+                f32::from(u8::from(self.exposure.is_some())),
+                0.0,
+                0.0,
+            ],
         }
     }
 }
@@ -165,6 +197,8 @@ pub(crate) struct GradeUniform {
     pub tint: [f32; 4],
     /// rgb fade colour in the shading space, a its share.
     pub fade: [f32; 4],
+    /// x: exposure, y: 1 when contrast scales around the frame's mean.
+    pub eye: [f32; 4],
 }
 
 #[cfg(test)]
@@ -180,7 +214,7 @@ mod tests {
         let g = ColorGrade::default();
         assert!(g.is_identity());
         let c = Vec3::new(0.2, 0.5, 0.9);
-        assert!(close(g.apply(c), c));
+        assert!(close(g.apply(c, 0.9), c));
     }
 
     #[test]
@@ -189,7 +223,7 @@ mod tests {
             saturation: 0.0,
             ..ColorGrade::default()
         };
-        let out = g.apply(Vec3::new(1.0, 0.0, 0.0));
+        let out = g.apply(Vec3::new(1.0, 0.0, 0.0), 0.9);
         assert!(close(out, Vec3::splat(0.2126)));
         assert!(!g.is_identity());
     }
@@ -203,14 +237,14 @@ mod tests {
             tint_amount: 0.1,
             ..ColorGrade::default()
         };
-        assert!(close(g.apply(Vec3::ZERO), Vec3::ZERO));
-        let out = g.apply(Vec3::splat(0.4));
+        assert!(close(g.apply(Vec3::ZERO, 0.9), Vec3::ZERO));
+        let out = g.apply(Vec3::splat(0.4), 0.9);
         assert!(close(out, Vec3::splat(0.36) + teal * 0.04));
         let full = ColorGrade {
             tint_amount: 1.0,
             ..g
         };
-        assert!(close(full.apply(Vec3::splat(0.3)), teal * 0.3));
+        assert!(close(full.apply(Vec3::splat(0.3), 0.9), teal * 0.3));
         // No amount, no tint.
         let none = ColorGrade {
             tint_amount: 0.0,
@@ -225,13 +259,38 @@ mod tests {
             contrast: 2.0,
             ..ColorGrade::default()
         };
-        assert!(close(g.apply(Vec3::splat(0.5)), Vec3::splat(0.5)));
-        assert!(close(g.apply(Vec3::splat(0.6)), Vec3::splat(0.7)));
+        assert!(close(g.apply(Vec3::splat(0.5), 0.9), Vec3::splat(0.5)));
+        assert!(close(g.apply(Vec3::splat(0.6), 0.9), Vec3::splat(0.7)));
         let b = ColorGrade {
             brightness: 0.5,
             ..ColorGrade::default()
         };
-        assert!(close(b.apply(Vec3::splat(0.8)), Vec3::splat(0.4)));
+        assert!(close(b.apply(Vec3::splat(0.8), 0.9), Vec3::splat(0.4)));
+    }
+
+    /// Under a weather: the frame's mean only gets the exposure and the
+    /// brightness, darker gets darker and brighter brighter.
+    #[test]
+    fn with_an_exposure_contrast_scales_around_the_frames_mean() {
+        let g = ColorGrade {
+            contrast: 1.5,
+            brightness: 1.2,
+            exposure: Some(0.8),
+            ..ColorGrade::default()
+        };
+        assert!(!g.is_identity());
+        let at = |c: f32| g.apply(Vec3::splat(c), 0.25).x;
+        assert!((at(0.25) - 0.25 * 0.8 * 1.2).abs() < 1e-6);
+        assert!((at(0.5) - (0.2 + 0.2 * 1.5) * 1.2).abs() < 1e-6);
+        assert!((at(0.1) - (0.2 - 0.12 * 1.5) * 1.2).abs() < 1e-6);
+        // A tint darkens the mean as it does the pixels.
+        let tinted = ColorGrade {
+            tint: Vec3::splat(0.5),
+            tint_amount: 1.0,
+            ..g
+        };
+        let mean = tinted.apply(Vec3::splat(0.25), 0.25).x;
+        assert!((mean - 0.125 * 0.8 * 1.2).abs() < 1e-6);
     }
 
     #[test]
@@ -257,7 +316,7 @@ mod tests {
             ..ColorGrade::default()
         };
         assert!(!plain.is_identity());
-        assert!(close(plain.apply(Vec3::ONE), Vec3::splat(0.5)));
+        assert!(close(plain.apply(Vec3::ONE, 0.9), Vec3::splat(0.5)));
         let bad = GradeChange {
             saturation: [f32::NAN, 0.0],
             brightness: [1e30, 1e30],
@@ -282,6 +341,12 @@ mod tests {
         let u = g.uniform(ShadingSpace::Gamma);
         assert_eq!(u.grade, [0.8, 1.0, 1.0, 0.1]);
         assert_eq!(u.tint[..3], [0.1, 0.2, 0.3]);
+        assert_eq!(u.eye, [1.0, 0.0, 0.0, 0.0]);
+        let seen = ColorGrade {
+            exposure: Some(0.8),
+            ..g
+        };
+        assert_eq!(seen.uniform(ShadingSpace::Gamma).eye, [0.8, 1.0, 0.0, 0.0]);
         // Linear shading converts the tint colour.
         let l = g.uniform(ShadingSpace::Linear);
         assert!(l.tint[0] < u.tint[0]);

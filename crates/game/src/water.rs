@@ -140,7 +140,21 @@ pub fn color_grade(g: &Grading) -> ColorGrade {
     }
 }
 
-/// [`color_grade`] of a cell's or a weather's image space, its contrast
+/// [`color_grade`] of a weather's image space, whose contrast scales around
+/// the brightness of the frame ([`ColorGrade::exposure`]). A weather without
+/// one leaves the frame as it is.
+pub fn weather_grade(g: &Grading) -> ColorGrade {
+    // Blended over the hours, so 1 only nearly.
+    let one = |v: f32| (v - 1.0).abs() < 1e-3;
+    let cinematic = [g.saturation, g.brightness, g.contrast];
+    let none = cinematic.into_iter().all(one) && g.tint_amount < 1e-3 && one(g.sunlight_scale);
+    ColorGrade {
+        exposure: (!none).then_some(sky_render::grade::WEATHER_EXPOSURE),
+        ..color_grade(g)
+    }
+}
+
+/// [`color_grade`] of a cell's image space, its contrast
 /// left out: no public source says what the original scales around
 /// (TODO(unverified), #421), and around the grade pass's 0.5 the vanilla
 /// contrasts turn nights outdoors black.
@@ -481,6 +495,24 @@ mod tests {
         assert_eq!((g.tint, g.tint_amount), (Vec3::new(0.0, 1.0, 0.0), 0.0));
         i.cinematic.brightness = 1.0e9;
         assert_eq!(color_grade(&Grading::from(&i)).brightness, 16.0);
+    }
+
+    /// A weather's contrast is drawn, around the frame's brightness; a cell's
+    /// is left out; without an image space nothing changes.
+    #[test]
+    fn a_weathers_contrast_is_drawn_and_a_cells_is_not() {
+        let g = Grading {
+            contrast: 1.4,
+            ..Grading::default()
+        };
+        let weather = weather_grade(&g);
+        assert_eq!(weather.contrast, 1.4);
+        assert_eq!(weather.exposure, Some(sky_render::grade::WEATHER_EXPOSURE));
+        let cell = place_grade(&g);
+        assert_eq!((cell.contrast, cell.exposure), (1.0, None));
+        let third = 1.0 / 3.0;
+        let none = Grading::mix(&[(Grading::default(), third); 3]);
+        assert_eq!(weather_grade(&none).exposure, None);
     }
 
     #[test]
