@@ -539,21 +539,29 @@ fn the_view_model_is_shaded_by_maps_made_anew() {
     }
 }
 
-/// A back face of a two-sided shape is lit by the way it is seen: it does
-/// not shade itself either.
+/// A back face of a two-sided shape is lit as its front is, by the normal it
+/// has: a leaf the sun shines on is bright from below as well. It does not
+/// shade itself either.
 #[test]
 #[ignore = "needs a GPU"]
-fn a_back_face_does_not_shade_itself() {
-    let mut s = Stage::new();
-    let p = |x: f32, y: f32| Vec3::new(x, y, 0.0) * 20_000.0;
-    let corners = [p(-1.0, 1.0), p(1.0, 1.0), p(1.0, -1.0), p(-1.0, -1.0)];
-    let below = s.r.upload_mesh(&quad(corners, Vec3::NEG_Z, 255));
-    let camera = over(Vec3::X * 100.0, 5000.0);
-    let floor = (below, s.white);
-    let mut plan = s.floor(floor);
-    maps(&mut plan, &camera, 2048, |_| Some((floor, Vec3::ZERO)));
-    let px = s.shoot(&camera, &plan);
-    assert!(px.iter().all(|v| v.abs_diff(LIT) <= 2), "{:?}", centre(&px));
+fn a_back_face_is_lit_as_its_front() {
+    for (normal, want) in [(Vec3::Z, LIT), (Vec3::NEG_Z, SHADED)] {
+        let mut s = Stage::new();
+        let p = |x: f32, y: f32| Vec3::new(x, y, 0.0) * 20_000.0;
+        // Wound to be seen from below, and looked at from above.
+        let corners = [p(-1.0, 1.0), p(1.0, 1.0), p(1.0, -1.0), p(-1.0, -1.0)];
+        let below = s.r.upload_mesh(&quad(corners, normal, 255));
+        let camera = over(Vec3::X * 100.0, 5000.0);
+        let floor = (below, s.white);
+        let mut plan = s.floor(floor);
+        maps(&mut plan, &camera, 2048, |_| Some((floor, Vec3::ZERO)));
+        let px = s.shoot(&camera, &plan);
+        assert!(
+            px.iter().all(|v| v.abs_diff(want) <= 2),
+            "{normal}: {:?}",
+            centre(&px)
+        );
+    }
 }
 
 /// The holes are where the texture has them once it is moved, and a

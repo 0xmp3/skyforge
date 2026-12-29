@@ -642,7 +642,7 @@ fn ambient_light(n: vec3<f32>) -> vec3<f32> {
 }
 
 // The tangent frame (tangent, bitangent, normal) of a fragment, before
-// normal mapping.
+// normal mapping; for a height map seen from behind the normal is turned.
 fn tangent_frame(in: VsOut, front: bool) -> mat3x3<f32> {
     var n = normalize(in.normal);
     if !front && has(TWO_SIDED) {
@@ -788,10 +788,9 @@ fn shade_fragment(in: VsOut, front: bool) -> vec4<f32> {
 
     // The shading normal; the normal map's alpha (or the slot-7 map of
     // model-space normals) masks specular.
+    // A two-sided surface is lit alike from behind: its normal is not turned
+    // to the eye. Measured on leaves (docs/rendering.md).
     var n = normalize(in.normal);
-    if !front && has(TWO_SIDED) {
-        n = -n;
-    }
     var spec_mask = 1.0;
     if has(NORMAL_MAP) {
         let t_n = nmap.xyz * 2.0 - 1.0;
@@ -803,11 +802,8 @@ fn shade_fragment(in: VsOut, front: bool) -> vec4<f32> {
             if has(SPEC_MAP) {
                 spec_mask = glow.r;
             }
-            if !front && has(TWO_SIDED) {
-                n = -n;
-            }
         } else {
-            let tbn = tangent_frame(in, front);
+            let tbn = tangent_frame(in, true);
             n = normalize(tbn * t_n);
             spec_mask = nmap.a;
         }
@@ -906,9 +902,6 @@ fn shade_fragment(in: VsOut, front: bool) -> vec4<f32> {
     var n_own = n;
     if !has(MODEL_SPACE_NORMALS) {
         n_own = normalize(in.normal);
-        if !front && has(TWO_SIDED) {
-            n_own = -n_own;
-        }
     }
     var ndl_sun = max(dot(n, l_sun), 0.0);
     if ndl_sun > 0.0 {

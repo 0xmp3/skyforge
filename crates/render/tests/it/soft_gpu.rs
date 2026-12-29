@@ -162,8 +162,9 @@ fn a_soft_particle_fades_against_the_depth_of_its_own_frame() {
     let mut rig = Rig::new();
     let wall_only = centre(&rig.frame(SIZE, true, false), SIZE);
     let fresh = centre(&Rig::new().frame(SIZE, false, true), SIZE);
+    // It faces away from the sun: the ambient light alone, 0.35.
     assert!(
-        fresh.iter().all(|&c| c > 100),
+        fresh.iter().all(|&c| c.abs_diff(89) <= 2),
         "a particle over nothing shows whole: {fresh:?}"
     );
 
