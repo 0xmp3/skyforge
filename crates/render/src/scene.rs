@@ -3608,6 +3608,37 @@ mod tests {
             3,
             "from above"
         );
+
+        // Of two lamps, one ahead and one behind the eye, each side is given
+        // what stands before it, but not the side that shines out of view.
+        let lamp = |x: f32| crate::PointLight {
+            position: Vec3::X * x,
+            color: Vec3::ONE,
+            radius: 800.0,
+            falloff: 1.0,
+            flicker: None,
+            emittance: None,
+            casts: true,
+        };
+        let lights = [lamp(200.0), lamp(-100.0)];
+        let settings = crate::ShadowSettings::default();
+        let lamps = crate::LampShadows::new(settings, &lights, &camera, 1.0);
+        let mut plan = scene.frame_plan_seen(&camera, 1.0);
+        scene.add_lamp_shadows(&mut plan, &lamps);
+        let at: Vec<f32> = plan.shadows.lamps.iter().map(|l| l.x).collect();
+        assert_eq!(at, [-100.0, 200.0]);
+        let cast: Vec<Vec<f32>> = (plan.shadows.maps.iter())
+            .map(|m| {
+                let of = |i: u32| plan.instances[i as usize].model[3][0];
+                (m.opaque.iter())
+                    .flat_map(|b| b.instances.clone().map(of))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(cast.len(), 12);
+        assert_eq!(cast[..2], [vec![500.0], vec![]], "the one behind");
+        assert_eq!(cast[6..8], [vec![500.0], vec![-500.0]], "the one ahead");
+        assert!(cast[2..6].iter().chain(&cast[8..]).all(Vec::is_empty));
     }
 
     /// A ragdoll that moves re-poses its own actor alone, its bones

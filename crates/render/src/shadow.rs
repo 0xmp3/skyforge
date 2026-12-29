@@ -316,7 +316,8 @@ impl LampShadows {
         // A light that is out, or takes light away, has no shadow.
         let shines = |l: &&PointLight| l.casts && l.color.max_element() > 0.0;
         let mut near: Vec<&PointLight> = (lights.iter().filter(shines))
-            .filter(|l| far(l) < settings.indoors)
+            // Off, not even the lamps whose light the eye is in.
+            .filter(|l| settings.indoors > 0.0 && far(l) < settings.indoors)
             .filter(seen)
             .collect();
         near.sort_by(|a, b| far(a).total_cmp(&far(b)));
@@ -501,6 +502,15 @@ mod tests {
         assert_eq!(of(3000.0), [100.0, 200.0, 300.0, 400.0]);
         assert_eq!(of(150.0), [100.0, 200.0], "by where their light ends");
         assert!(of(0.0).is_empty(), "turned off");
+        let beside = [lamp(50.0, true, on)];
+        let off = ShadowSettings {
+            indoors: 0.0,
+            ..ShadowSettings::default()
+        };
+        let eye = camera(Vec3::ZERO, 0.0);
+        let lamps = |s| LampShadows::new(s, &beside, &eye, 1.0).lamps.len();
+        assert_eq!(lamps(ShadowSettings::default()), 1);
+        assert_eq!(lamps(off), 0, "off in its light too");
     }
 
     /// A view that leaves nothing out.

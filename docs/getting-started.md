@@ -178,7 +178,7 @@ ini.
 | `--no-ai` | NPCs stand where their records place them |
 | `--no-lod` | Nothing is drawn beyond the loaded cells |
 | `--no-grass` | No grass on the landscape |
-| `--no-shadows` | No shadows of the sun |
+| `--no-shadows` | No shadows of the sun and of lamps |
 | `--no-occlusion` | No darkening of corners (`bSAOEnable=0`) |
 | `--no-air-light` | No light in the air (`bVolumetricLightingEnable=0`) |
 | `--no-audio` | No sound device. Sound is still mixed, into nothing |

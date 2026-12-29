@@ -400,8 +400,8 @@ around it.
 - Seen beside photographs of the Bannered Mare without mods: the shadows of a chair, a
   table, a bench and two stools fall in the same places.
 
-Cost on an RX 9070 XT at 1920×1080, median, without and with: Dragonsreach 2.8 and
-3.5 ms, Bleak Falls Barrow's entrance 2.7 and 4.6.
+Cost on an RX 9070 XT at 1920×1080, median, without and with: Dragonsreach 2.7 and
+3.4 ms, Bleak Falls Barrow's entrance 2.6 and 4.3.
 
 TODO(unverified): how many lamps the original lets throw shadows, how sharp their
 edges are, its near plane. The fifth lamp's shadows vanish at once as another comes
