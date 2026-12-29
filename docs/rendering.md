@@ -380,8 +380,13 @@ from the unused `TESTCloudyRain` (#175).
 `--hour` sets the start hour and `--time-scale` the clock speed.
 
 The time-of-day model is `sky_world::sky`. Its module docs list the parts
-that are unverified: the blend shape, sun arc, star visibility, cloud speed
-and sun size.
+that are unverified: the blend shape, star visibility, cloud speed and sun
+size.
+
+The sun's path is measured on the original. It stands a little north, rises
+at 7:30 and sets at 18:30. The light follows it but never comes from lower
+than about 36 degrees, and at night it goes back from west to east as the
+moonlight, so it never jumps (`Timing::sun`).
 
 The state machine is `sky_world::weather_state`. The transition speed, the
 blend, when the weather changes and the look of the particles are unverified

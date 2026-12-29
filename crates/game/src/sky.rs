@@ -211,7 +211,7 @@ pub fn lightning_flash(s: &mut SkyState, color: [f32; 3], flash: f32) {
 pub fn lighting(s: &SkyState, points: Vec<PointLight>) -> Lighting {
     Lighting {
         fog: s.fog.as_ref().and_then(fog),
-        sun_direction: -vec3(s.sun.to_sun),
+        sun_direction: -vec3(s.sun.to_light),
         sun_color: vec3(s.sunlight),
         ambient: vec3(s.ambient()),
         ambient_cube: Some(s.ambient_cube.map(vec3)),
