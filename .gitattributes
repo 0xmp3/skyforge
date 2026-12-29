@@ -1,1 +1,3 @@
 graphify-out/graph.json merge=graphify
+# Shaders are read as text at build time: the same bytes on every system.
+*.wgsl text eol=lf

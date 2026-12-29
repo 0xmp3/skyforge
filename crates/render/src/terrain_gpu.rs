@@ -24,47 +24,35 @@ pub fn terrain_shader_source() -> String {
 /// The frame uniform declaration, distance fog and ambient cube lookup of
 /// the lighting shader, for the passes with their own shaders.
 pub(super) fn shared_prelude() -> String {
-    let start = super::SHADER.find("struct PointLight").unwrap_or(0);
-    let frame = super::SHADER[start..]
-        .find("struct Frame")
-        .map_or(start, |i| start + i);
-    let end = super::SHADER[frame..]
-        .find("};")
-        .map_or(frame, |i| frame + i + 2);
+    prelude_of(super::SHADER)
+}
+
+/// [`shared_prelude`] cut out of `source`, whose lines may end in LF or
+/// CRLF: Git for Windows checks text files out with CRLF by default.
+///
+/// Panics when a part is missing. A stand-in would draw a wrong picture
+/// without a word (no fog and flat ambient light, on Windows only).
+fn prelude_of(source: &str) -> String {
+    let source = source.replace("\r\n", "\n");
+    let part = |from: &str, to: &str| -> &str {
+        let start = source.find(from);
+        let start = start.unwrap_or_else(|| panic!("shader.wgsl has no {from:?}"));
+        let len = source[start..].find(to);
+        let len = len.unwrap_or_else(|| panic!("shader.wgsl has no {to:?} after {from:?}"));
+        &source[start..start + len]
+    };
+    // From the point lights through the frame uniform.
+    let lights = part("struct PointLight", "struct Frame");
+    let frame = part("struct Frame", "};");
     // Distance fog: the lighting shader's `apply_fog`, without the
     // per-material fade-to-black (landscape is never additive).
-    let fog = super::SHADER
-        .find("fn apply_fog")
-        .and_then(|f| {
-            let body = &super::SHADER[f..];
-            body.find("\n}\n").map(|e| &body[..e + 3])
-        })
-        .map(|f| f.replace("has(FOG_TO_BLACK)", "false"))
-        .unwrap_or_else(|| {
-            "fn apply_fog(color: vec3<f32>, world: vec3<f32>) -> vec3<f32> {\n    return color;\n}\n"
-                .to_owned()
-        });
+    let fog = part("fn apply_fog", "\n}\n").replace("has(FOG_TO_BLACK)", "false");
     // The directional ambient cube lookup, shared as well.
-    let ambient = super::SHADER
-        .find("fn ambient_light")
-        .and_then(|f| {
-            let body = &super::SHADER[f..];
-            body.find("\n}\n").map(|e| &body[..e + 3])
-        })
-        .unwrap_or(
-            "fn ambient_light(n: vec3<f32>) -> vec3<f32> {\n    return frame.ambient.rgb;\n}\n",
-        );
+    let ambient = part("fn ambient_light", "\n}\n");
     // The water surface seen from below, shared by water and precipitation.
-    let surface = super::SHADER
-        .find("// `WATER_INDEX`")
-        .zip(super::SHADER.find("// Ambient light for normal"))
-        .map_or("", |(a, b)| &super::SHADER[a..b]);
+    let surface = part("// `WATER_INDEX`", "// Ambient light for normal");
     format!(
-        "{}\n\n@group(0) @binding(0) var<uniform> frame: Frame;\n\n{}\n{}\n{}",
-        &super::SHADER[start..end],
-        fog,
-        ambient,
-        surface
+        "{lights}{frame}}};\n\n@group(0) @binding(0) var<uniform> frame: Frame;\n\n{fog}\n}}\n\n{ambient}\n}}\n\n{surface}"
     )
 }
 
@@ -328,6 +316,25 @@ mod tests {
         )
         .validate(&module)
         .expect("validate");
+    }
+
+    /// A Windows checkout has CRLF: the shared functions must still be the
+    /// lighting shader's own, not stand-ins without fog.
+    #[test]
+    fn the_prelude_is_the_same_whatever_the_line_endings() {
+        let lf = super::super::SHADER.replace("\r\n", "\n");
+        let crlf = lf.replace('\n', "\r\n");
+        let prelude = prelude_of(&lf);
+        assert_eq!(prelude_of(&crlf), prelude);
+        assert_eq!(shared_prelude(), prelude);
+        assert!(prelude.contains("return mix(color, fog, amount);"));
+        assert!(prelude.contains("frame.ambient_cube"));
+    }
+
+    #[test]
+    #[should_panic(expected = "fn apply_fog")]
+    fn a_missing_part_of_the_prelude_is_not_replaced() {
+        prelude_of(&super::super::SHADER.replace("fn apply_fog", "fn other_fog"));
     }
 
     #[test]
