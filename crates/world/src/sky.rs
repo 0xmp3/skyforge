@@ -276,6 +276,9 @@ pub struct SkyState {
     /// The weather's image spaces for the time of day (`IMSP`), blended
     /// with the weights of the colours.
     pub grading: Grading,
+    /// What the air is lit with: the sunlight times the weather's intensity
+    /// for the hour (`VOLI`), blended with the weights of the colours.
+    pub air_light: Rgb,
 }
 
 impl SkyState {
@@ -338,6 +341,11 @@ pub fn sky_state(weather: &Weather, timing: &Timing, hour: f32) -> SkyState {
             speed: [cloud_speed(l.speed[0]), cloud_speed(l.speed[1])],
         })
         .collect();
+    let sunlight = color(WeatherColor::Sunlight);
+    let air_light = w.mix_rgb(weather.air_light.map(|a| {
+        let c = lerp_rgb(sunlight, a.color, a.custom_color);
+        c.map(|x| x * a.intensity)
+    }));
     SkyState {
         weights: w,
         sun: timing.sun(hour),
@@ -348,7 +356,7 @@ pub fn sky_state(weather: &Weather, timing: &Timing, hour: f32) -> SkyState {
         sun_disc: color(WeatherColor::Sun),
         sun_glare: color(WeatherColor::SunGlare),
         stars: color(WeatherColor::Stars).map(|c| c * w.night),
-        sunlight: color(WeatherColor::Sunlight),
+        sunlight,
         ambient_cube,
         water_multiplier: weather
             .colors
@@ -362,6 +370,7 @@ pub fn sky_state(weather: &Weather, timing: &Timing, hour: f32) -> SkyState {
             (weather.image_spaces[2], w.sunset),
             (weather.image_spaces[3], w.night),
         ]),
+        air_light,
     }
 }
 
@@ -461,6 +470,7 @@ pub fn blend_sky(from: &SkyState, to: &SkyState, t: f32) -> SkyState {
         sun_glare: rgb(from.sun_glare, to.sun_glare),
         stars: rgb(from.stars, to.stars),
         sunlight: rgb(from.sunlight, to.sunlight),
+        air_light: rgb(from.air_light, to.air_light),
         ambient_cube,
         water_multiplier: rgb(from.water_multiplier, to.water_multiplier),
         fog,
@@ -537,6 +547,7 @@ mod tests {
             fog,
             clouds,
             grading: Grading::default(),
+            air_light: [v, 0.0, 1.0],
         }
     }
 
@@ -576,6 +587,7 @@ mod tests {
         let m = blend_sky(&a, &b, 0.25);
         assert_eq!(m.sky_upper, [0.25; 3]);
         assert_eq!(m.sunlight, [0.25, 0.0, 1.0]);
+        assert_eq!(m.air_light, [0.25, 0.0, 1.0]);
         assert_eq!(m.ambient(), [0.25; 3]);
         let f = m.fog.expect("fog");
         assert!(close(f.near, 25.0) && close(f.far, 1500.0) && close(f.max, 0.875));
@@ -933,5 +945,26 @@ mod tests {
         assert_eq!(pick_weather(&e, 100), Some(1));
         assert_eq!(pick_weather(&[], 0), None);
         assert_eq!(pick_weather(&[Pick { chance: -4 }], 0), None);
+    }
+
+    /// The sunlight of the hour times the hour's intensity, toward the
+    /// record's own colour by its share.
+    #[test]
+    fn the_air_is_lit_by_the_hours_sunlight() {
+        let air = |intensity, custom_color| crate::weather::AirLight {
+            intensity,
+            custom_color,
+            color: [0.0, 0.0, 1.0],
+        };
+        let mut w = weather();
+        w.colors[WeatherColor::Sunlight as usize] = [[255, 0, 0, 0]; 4];
+        w.air_light = [air(4.0, 0.0), air(2.0, 0.0), air(4.0, 0.5), air(0.0, 1.0)];
+        let t = Timing::default();
+        let at = |h: f32| sky_state(&w, &t, h).air_light;
+        assert_eq!(at(12.0), [2.0, 0.0, 0.0]);
+        assert_eq!(at(18.25), [2.0, 0.0, 2.0]);
+        assert_eq!(at(0.0), [0.0; 3]);
+        assert!(close(at(8.875)[0], 3.0), "halfway from sunrise to day");
+        assert_eq!(sky_state(&weather(), &t, 12.0).air_light, [0.0; 3]);
     }
 }

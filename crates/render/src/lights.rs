@@ -214,6 +214,9 @@ pub struct Lighting {
     pub points: Vec<PointLight>,
     /// The place's image space, grading the finished frame (none: as is).
     pub image_space: Option<crate::grade::ColorGrade>,
+    /// The light the air is lit with, times its intensity (none: clear
+    /// air). See `air_light.rs`.
+    pub air: Option<Vec3>,
 }
 
 impl Default for Lighting {
@@ -227,6 +230,7 @@ impl Default for Lighting {
             points: Vec::new(),
             fog: None,
             image_space: None,
+            air: None,
         }
     }
 }

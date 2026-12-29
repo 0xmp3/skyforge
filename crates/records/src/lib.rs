@@ -40,6 +40,7 @@ pub mod sound;
 pub mod story;
 pub mod strings;
 pub mod vmad;
+pub mod volumetric;
 pub mod water;
 pub mod weather;
 pub mod world;
@@ -130,6 +131,7 @@ pub use sound::{
 pub use story::{StoryNode, StoryNodeKind};
 pub use strings::{LString, StringTable, StringTables, StringsFile, StringsKind};
 pub use vmad::{FragmentKind, Vmad};
+pub use volumetric::Voli;
 pub use water::Watr;
 pub use weather::{Clmt, Spgd, Wthr};
 pub use world::{Achr, Cell, LightingTemplate, LockData, Refr};
@@ -250,4 +252,5 @@ typed! {
     Addn(Addn) = b"ADDN",
     Debr(Debr) = b"DEBR",
     Imgs(Imgs) = b"IMGS",
+    Voli(Voli) = b"VOLI",
 }

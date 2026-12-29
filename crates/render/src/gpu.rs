@@ -18,6 +18,8 @@ use crate::mesh::{PackedMesh, Vertex};
 use crate::skin::SkinVertex;
 use crate::texture::TextureUpload;
 
+#[path = "air_light_gpu.rs"]
+mod air_light_pass;
 #[path = "grade_gpu.rs"]
 mod grade_pass;
 #[path = "grass_gpu.rs"]
@@ -193,6 +195,10 @@ pub struct Renderer {
     world_hidden: bool,
     /// [`Renderer::set_place_grade_off`].
     place_grade_off: bool,
+    /// [`Renderer::set_air_light_off`].
+    air_light_off: bool,
+    /// Light in the air, over the drawn world.
+    air_light: air_light_pass::AirLightPass,
     /// The world map is drawn ([`Renderer::set_map_view`]).
     map_view: bool,
     /// The local map's picture is being drawn: the land and what is
@@ -760,6 +766,8 @@ impl Renderer {
         let sky = sky_pass::SkyPass::new(&device, &frame_layout, color_format);
         let water = water_pass::WaterPass::new(&device, &frame_layout);
         let grade = grade_pass::GradePass::new(&device);
+        let air_light =
+            air_light_pass::AirLightPass::new(&device, &frame_layout, color_format, shadowed);
         let lod = lod_pass::LodPass::new(&device, &frame_layout, &fallbacks.grey, shadowed);
         let grass = grass_pass::GrassPass::new(&device, &frame_layout, shadowed);
         let precipitation = precipitation_pass::PrecipitationPass::new(&device, &frame_layout);
@@ -791,6 +799,8 @@ impl Renderer {
             view_model_fov: None,
             world_hidden: false,
             place_grade_off: false,
+            air_light_off: false,
+            air_light,
             map_view: false,
             plain: false,
             local_map: None,
@@ -845,6 +855,11 @@ impl Renderer {
     /// ([`Lighting::image_space`]), to compare.
     pub fn set_place_grade_off(&mut self, off: bool) {
         self.place_grade_off = off;
+    }
+
+    /// Leaves out the light in the air (`bVolumetricLightingEnable=0`).
+    pub fn set_air_light_off(&mut self, off: bool) {
+        self.air_light_off = off;
     }
 
     /// Leaves the world out of the frames: the sky, the landscape (and its
@@ -2039,6 +2054,22 @@ impl Renderer {
             });
             pass.set_bind_group(0, &self.frame_group, &[]);
             self.draw_soft_particles(&mut pass, &plan.particles);
+        }
+        // The light in the air, over all of the world. Under water there is
+        // none: TODO(unverified).
+        let air = lighting.air.filter(|_| world && under.is_none());
+        if let Some(light) = air.filter(|c| !self.air_light_off && c.max_element() > 0.0) {
+            let view_proj = camera.view_projection(aspect);
+            self.air_light.draw(
+                &self.device,
+                &self.queue,
+                &mut enc,
+                &self.frame_group,
+                target,
+                &depth,
+                (w, h),
+                &crate::air_light::AirUniform::new(view_proj, self.space.color(light)),
+            );
         }
         // What is drawn over the world with a projection of its own: the
         // close up, then the view model over it.

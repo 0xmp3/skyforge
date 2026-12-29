@@ -431,6 +431,7 @@ pub fn cell_lighting(l: Option<&CellLighting>) -> Lighting {
         max,
     });
     Lighting {
+        air: None,
         sun_direction: sun_direction(l.directional_rot_xy, l.directional_rot_z),
         sun_color: color(l.directional),
         ambient: color(l.ambient),

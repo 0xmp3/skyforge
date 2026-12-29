@@ -31,6 +31,8 @@ struct Stage {
     ground: MeshId,
     wall: MeshId,
     white: MaterialId,
+    /// What the air is lit with.
+    air: Option<Vec3>,
 }
 
 fn quad(corners: [Vec3; 4], normal: Vec3, alpha: u8) -> PackedMesh {
@@ -87,6 +89,7 @@ impl Stage {
             ground,
             wall,
             white,
+            air: None,
         }
     }
 
@@ -122,6 +125,7 @@ impl Stage {
             sun_direction: -to_sun(),
             sun_color: Vec3::ONE,
             ambient: Vec3::splat(0.2),
+            air: self.air,
             ..Lighting::default()
         };
         let target = Offscreen::new(&self.gpu.device, SIZE, SIZE, self.r.color_format());
@@ -633,4 +637,54 @@ fn thin() -> TextureUpload {
         mip_level_count: 9,
         levels,
     }
+}
+
+/// The light in the air: added over the empty sky and not close by, less
+/// where a wall keeps the sun off the air, and left out when turned off.
+#[test]
+#[ignore = "needs a GPU"]
+fn the_air_is_lit_but_not_in_a_shadow() {
+    let mut s = Stage::new();
+    // Along y, across the sun, at nothing.
+    let along = FlyCamera {
+        position: Vec3::new(500.0, 0.0, 300.0),
+        yaw: 90f32.to_radians(),
+        pitch: 0.2,
+        ..FlyCamera::default()
+    };
+    let sky = |s: &mut Stage, cast: Option<MeshId>| {
+        let mut plan = FramePlan::default();
+        let white = s.white;
+        maps(&mut plan, &along, 2048, |_| {
+            cast.map(|m| ((m, white), Vec3::ZERO))
+        });
+        centre(&s.shoot(&along, &plan))
+    };
+    assert_eq!(sky(&mut s, None), 0, "clear air");
+    s.air = Some(Vec3::splat(4.0));
+    let full = 255.0 * 4.0 * sky_render::air_light::AIR_STRENGTH;
+    let lit = sky(&mut s, None);
+    assert!(
+        (f32::from(lit) / full - 1.0).abs() < 0.08,
+        "{lit} of {full}"
+    );
+    // A wall along the way, as high as the sun's slope needs.
+    let p = |y, z| Vec3::new(0.0, y, z);
+    let long = [
+        p(-20_000.0, 0.0),
+        p(20_000.0, 0.0),
+        p(20_000.0, 20_000.0),
+        p(-20_000.0, 20_000.0),
+    ];
+    let long = s.r.upload_mesh(&quad(long, Vec3::X, 255));
+    let shaded = sky(&mut s, Some(long));
+    assert!(shaded < lit / 10, "{shaded} against {lit}");
+    s.r.set_air_light_off(true);
+    assert_eq!(sky(&mut s, None), 0);
+    s.r.set_air_light_off(false);
+    // The ground 200 units away takes nothing from the air, 5000 much.
+    let plan = s.floor((s.ground, s.white));
+    let mut over = |height| centre(&s.shoot(&over(Vec3::ZERO, height), &plan));
+    assert_eq!(over(200.0), LIT);
+    assert_eq!(over(5000.0), 255);
 }

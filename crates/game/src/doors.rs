@@ -151,6 +151,9 @@ pub fn faded(l: &Lighting, level: f32) -> Lighting {
     let mut out = l.clone();
     out.sun_color *= k;
     out.ambient *= k;
+    if let Some(air) = &mut out.air {
+        *air *= k;
+    }
     if let Some(cube) = &mut out.ambient_cube {
         for c in cube.iter_mut() {
             *c *= k;

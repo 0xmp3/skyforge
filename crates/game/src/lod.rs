@@ -163,6 +163,8 @@ pub struct ViewDistances {
     /// `[Display]` `fShadowDistance`, `iShadowMapResolution`, `iNumSplits`
     /// and `fFirstSliceDistance`.
     pub shadows: sky_render::ShadowSettings,
+    /// `[Display] bVolumetricLightingEnable`.
+    pub air_light: bool,
 }
 
 impl Default for ViewDistances {
@@ -173,6 +175,7 @@ impl Default for ViewDistances {
             trees: DEFAULT_TREE_DISTANCE,
             grass_fade: sky_render::grass::DEFAULT_GRASS_FADE_START,
             shadows: sky_render::ShadowSettings::default(),
+            air_light: true,
         }
     }
 }
@@ -214,6 +217,7 @@ impl ViewDistances {
                 splits: read("display/inumsplits", d.shadows.splits as f32, 4.0) as u32,
                 first: read("display/ffirstslicedistance", d.shadows.first, 20_000.0),
             },
+            air_light: read("display/bvolumetriclightingenable", 1.0, 1.0) != 0.0,
         }
     }
 
