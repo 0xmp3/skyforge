@@ -489,3 +489,67 @@ fn linear_lighting_darkens_a_corner_as_much() {
     let (gamma, linear) = (share(ShadingSpace::Gamma), share(ShadingSpace::Linear));
     assert!((gamma - linear).abs() < 0.03, "{gamma} {linear}");
 }
+
+/// From under water a corner above it is only darker: the water's fog is
+/// given back for the way through the water alone.
+#[test]
+#[ignore = "needs a GPU"]
+fn from_under_water_a_corner_above_it_takes_no_colour() {
+    let gpu = pollster::block_on(Gpu::headless()).expect("gpu");
+    let mut r = Renderer::new(&gpu, Offscreen::FORMAT, ShadingSpace::Gamma);
+    let mut cards = [
+        card(Vec3::Z * 150.0, Vec3::X * 900.0, Vec3::Y * 900.0),
+        card(Vec3::new(50.0, 0.0, 85.0), Vec3::Y * 900.0, Vec3::Z * 65.0),
+    ];
+    for v in cards.iter_mut().flat_map(|c| &mut c.vertices) {
+        v.color = [60, 60, 60, 255];
+    }
+    let material = r.add_material(&Material {
+        vertex_colors: true,
+        two_sided: true,
+        ..Material::default()
+    });
+    let mut opaque = Vec::new();
+    for c in &cards {
+        opaque.push(Batch {
+            mesh: r.upload_mesh(c),
+            material,
+            instances: 0..1,
+            water: None,
+        });
+    }
+    let plan = FramePlan {
+        instances: vec![InstanceRaw::new(Mat4::IDENTITY)],
+        opaque,
+        ..FramePlan::default()
+    };
+    r.add_water_plane(&crate::water_gpu::blue_water());
+    let lighting = Lighting {
+        sun_color: Vec3::ZERO,
+        ambient: Vec3::splat(0.6),
+        ..Lighting::default()
+    };
+    for roll in [0.0, 0.7] {
+        let camera = FlyCamera {
+            position: Vec3::new(0.0, 0.0, -100.0),
+            pitch: 85f32.to_radians(),
+            roll,
+            ..FlyCamera::default()
+        };
+        let mut look = |off| {
+            r.set_occlusion_off(off);
+            let target = Offscreen::new(&gpu.device, WIDE, WIDE, r.color_format());
+            let clear = wgpu::Color::BLACK;
+            r.render(&target.view, (WIDE, WIDE), &camera, &lighting, &plan, clear);
+            target
+                .read_rgba8(&gpu.device, &gpu.queue)
+                .expect("readback")
+        };
+        let (with, without) = (look(false), look(true));
+        let brighter = with.iter().zip(&without).map(|(a, b)| a.saturating_sub(*b));
+        let most = brighter.max();
+        assert!(most <= Some(1), "roll {roll}: {most:?} brighter");
+        let darker = with.iter().zip(&without).map(|(a, b)| b.saturating_sub(*a));
+        assert!(darker.max() >= Some(4), "nothing to see: roll {roll}");
+    }
+}

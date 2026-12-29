@@ -245,6 +245,16 @@ fn middle(px: &[[u8; 4]]) -> [u8; 4] {
 }
 
 const BLUE: Vec3 = Vec3::new(0.0, 0.2, 1.0);
+
+/// Blue water as far as a cell goes, at z 0.
+pub(crate) fn blue_water() -> WaterPlane {
+    WaterPlane {
+        min: Vec2::splat(-4000.0),
+        max: Vec2::splat(4000.0),
+        height: 0.0,
+        style: Arc::new(water("Blue", BLUE)),
+    }
+}
 const GREEN: Vec3 = Vec3::new(0.1, 1.0, 0.2);
 
 /// #204: with the eye under the water, the floor 300 units away is fogged

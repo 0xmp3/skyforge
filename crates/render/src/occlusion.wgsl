@@ -11,6 +11,8 @@ struct Occlusion {
     // x: reach, y: strength, z: how much steeper than its surface something
     // has to stand to count.
     values: vec4<f32>,
+    // How much of the world's up is in the view's x, y and z.
+    rise: vec4<f32>,
 };
 @group(1) @binding(0) var<uniform> occlusion: Occlusion;
 @group(1) @binding(1) var t_depth: texture_depth_2d;
@@ -130,6 +132,10 @@ fn fs_darken(in: OccOut) -> @location(0) vec4<f32> {
     }
     // The blend is this colour plus the frame times this alpha. The fog before
     // the surface is not darkened: its part of the frame is given back.
-    let far = frame.eye.xyz + vec3<f32>(length(seen_at(p, size)), 0.0, 0.0);
-    return vec4<f32>(apply_fog(vec3<f32>(0.0), far) * (1.0 - left), left);
+    // It goes by the distance and, from under water, the height.
+    let at = seen_at(p, size);
+    let up = dot(at, occlusion.rise.xyz);
+    let level = sqrt(max(dot(at, at) - up * up, 0.0));
+    let world = frame.eye.xyz + vec3<f32>(level, 0.0, up);
+    return vec4<f32>(apply_fog(vec3<f32>(0.0), world) * (1.0 - left), left);
 }
