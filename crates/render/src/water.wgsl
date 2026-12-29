@@ -304,7 +304,7 @@ fn fs_water(in: WaterOut) -> @location(0) vec4<f32> {
     let shore = clamp(depth / SHORE_FADE, 0.0, 1.0);
 
     // Body colour: shallow to deep, lit by the ambient and a share of the sun.
-    let light = ambient_light(vec3<f32>(0.0, 0.0, 1.0)) + frame.sun_color.rgb * 0.5;
+    let light = ambient_light(vec3<f32>(0.0, 0.0, 1.0)) + sun_unscaled() * 0.5;
     let depth_t = clamp(under_depth / max(fog_far, 1.0), 0.0, 1.0);
     let body = mix(water.shallow.rgb, water.deep.rgb, depth_t) * light;
 
@@ -382,4 +382,9 @@ fn vs_blit(@builtin(vertex_index) i: u32) -> BlitOut {
 @fragment
 fn fs_blit(in: BlitOut) -> @location(0) vec4<f32> {
     return textureLoad(t_scene, vec2<i32>(in.clip.xy), 0);
+}
+
+// The sun's own colour, without the scale it lights surfaces with.
+fn sun_unscaled() -> vec3<f32> {
+    return frame.sun_color.rgb / max(frame.sun_color.w, 1e-3);
 }

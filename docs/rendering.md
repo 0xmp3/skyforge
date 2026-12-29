@@ -501,9 +501,17 @@ surface; with several, the lowest one over the eye):
   `UnderwaterImageSpace` on the vanilla waters: saturation 0.8, a 10% teal
   tint) grades the finished frame through a copy pass
   (`sky_render::ColorGrade`, saturation, tint, contrast, brightness; the
-  HDR and depth of field fields are not modelled). `IMGS` is a typed view
+  HDR fields but the sunlight scale and the depth of field are not modelled).
+  `IMGS` is a typed view
   (`sky_records::imagespace`; `CNAM` saturation, brightness, contrast and
   `TNAM` tint amount and colour from xEdit's definition).
+- **The sun's strength.** A weather's sunlight colour is multiplied by the
+  sunlight scale of its image space for the hour (`HNAM`, seventh float; 2.5 to
+  2.8 in clear weather) where it lights surfaces. Measured on photographs of the
+  original without its volumetric light: a roof in full sun at 11:00 is 150, 150,
+  120 there, 144, 149, 128 with the scale and 82, 95, 87 without.
+  TODO(unverified): the water's body and precipitation take the plain colour;
+  interiors' image spaces have a scale too, not compared yet.
 - **The surface from below.** What is above shows through the circle of
   refraction (Snell's window, index 1.33), the fogged depths are mirrored
   outside it (total internal reflection past 48.75 degrees), Schlick's
