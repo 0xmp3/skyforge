@@ -185,7 +185,7 @@ fn view_with(
     sky: Option<SkyFrame>,
     set: impl Fn(&mut Renderer),
 ) -> Vec<[u8; 4]> {
-    view_in(style, eye, None, |r| {
+    view_in(style, eye, None, None, |r| {
         r.set_sky(sky.clone());
         set(r);
     })
@@ -196,6 +196,7 @@ fn view_in(
     style: WaterStyle,
     eye: f32,
     place: Option<ColorGrade>,
+    air: Option<Vec3>,
     set: impl Fn(&mut Renderer),
 ) -> Vec<[u8; 4]> {
     let gpu = pollster::block_on(Gpu::headless()).expect("gpu");
@@ -228,6 +229,7 @@ fn view_in(
         ambient: Vec3::splat(1.0),
         sun_color: Vec3::ZERO,
         image_space: place,
+        air,
         ..Lighting::default()
     };
     let target = Offscreen::new(&gpu.device, SIZE, SIZE, r.color_format());
@@ -354,7 +356,7 @@ fn the_places_image_space_grades_the_world() {
     let shot = |height, water_grade, hidden, off| {
         let mut style = water("Blue", BLUE);
         style.image_space = water_grade;
-        middle(&view_in(style, height, Some(black), |r| {
+        middle(&view_in(style, height, Some(black), None, |r| {
             r.set_world_hidden(hidden);
             r.set_place_grade_off(off);
         }))[..3]
@@ -717,4 +719,15 @@ fn the_map_view_has_water_but_no_precipitation() {
     };
     assert_ne!(frame(false, true), frame(false, false));
     assert_eq!(frame(true, true), frame(true, false));
+}
+
+/// Light in the air is added over the water and not under it.
+#[test]
+#[ignore = "needs a GPU"]
+fn under_water_there_is_no_light_in_the_air() {
+    let see = |eye, air| middle(&view_in(water("Blue", BLUE), eye, None, air, |_| {}));
+    let light = Some(Vec3::splat(2.0));
+    let (clear, lit) = (see(3000.0, None), see(3000.0, light));
+    assert!(lit[0] > clear[0] + 30, "over the water: {lit:?}, {clear:?}");
+    assert_eq!(see(-10.0, light), see(-10.0, None), "under it");
 }

@@ -2059,7 +2059,7 @@ impl Renderer {
         // none: TODO(unverified).
         let air = lighting.air.filter(|_| world && under.is_none());
         if let Some(light) = air.filter(|c| !self.air_light_off && c.max_element() > 0.0) {
-            let view_proj = camera.view_projection(aspect);
+            let values = crate::air_light::AirUniform::new(camera, aspect, light, self.space);
             self.air_light.draw(
                 &self.device,
                 &self.queue,
@@ -2068,7 +2068,7 @@ impl Renderer {
                 target,
                 &depth,
                 (w, h),
-                &crate::air_light::AirUniform::new(view_proj, self.space.color(light)),
+                &values,
             );
         }
         // What is drawn over the world with a projection of its own: the

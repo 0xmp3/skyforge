@@ -682,6 +682,13 @@ fn the_air_is_lit_but_not_in_a_shadow() {
     s.r.set_air_light_off(true);
     assert_eq!(sky(&mut s, None), 0);
     s.r.set_air_light_off(false);
+    // Without the world (a menu's scene, the map) there is no air.
+    s.r.set_world_hidden(true);
+    assert_eq!(sky(&mut s, None), 0);
+    s.r.set_world_hidden(false);
+    s.r.set_map_view(true);
+    assert_eq!(sky(&mut s, None), 0);
+    s.r.set_map_view(false);
     // The ground 200 units away takes nothing from the air, 5000 much.
     let plan = s.floor((s.ground, s.white));
     let mut over = |height| centre(&s.shoot(&over(Vec3::ZERO, height), &plan));

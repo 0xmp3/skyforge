@@ -6,6 +6,7 @@
 // smooths that and adds it to the frame.
 
 struct Air {
+    // To positions around the eye.
     inv_view_proj: mat4x4<f32>,
     color: vec4<f32>,
 };
@@ -48,12 +49,12 @@ fn view_ray(at: vec2<i32>) -> Ray {
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
     let near = air.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
     var r: Ray;
-    r.dir = normalize(near.xyz / near.w - frame.eye.xyz);
+    r.dir = normalize(near.xyz / near.w);
     r.share = 1.0;
     // Reverse-Z: 0 where nothing was drawn.
     if depth > 0.0 {
         let p = air.inv_view_proj * vec4<f32>(ndc, depth, 1.0);
-        let d = distance(p.xyz / p.w, frame.eye.xyz);
+        let d = length(p.xyz / p.w);
         r.share = 1.0 - exp(-max(d - AIR_START, 0.0) / AIR_REACH);
     }
     return r;

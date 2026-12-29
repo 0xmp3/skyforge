@@ -22,7 +22,10 @@
 //! `air_light.wgsl` has the shader, `air_light_gpu.rs` the passes.
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::Vec3;
+
+use crate::camera::FlyCamera;
+use crate::lights::ShadingSpace;
 
 /// Units from the eye before the air sends any light.
 pub const AIR_START: f32 = 250.0;
@@ -51,6 +54,8 @@ pub fn air_phase(cos: f32) -> f32 {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct AirUniform {
+    /// From the frame to positions around the eye, not in the world: far
+    /// from the world's middle those would be too coarse for a direction.
     pub inv_view_proj: [[f32; 4]; 4],
     /// rgb the light an endless ray across the sun sends.
     pub color: [f32; 4],
@@ -58,10 +63,17 @@ pub struct AirUniform {
 
 impl AirUniform {
     /// `light`: the light's colour times the intensity.
-    pub fn new(view_proj: Mat4, light: Vec3) -> AirUniform {
+    pub fn new(camera: &FlyCamera, aspect: f32, light: Vec3, space: ShadingSpace) -> AirUniform {
+        let at_the_middle = FlyCamera {
+            position: Vec3::ZERO,
+            ..*camera
+        };
+        let view_proj = at_the_middle.view_projection(aspect);
         AirUniform {
             inv_view_proj: view_proj.inverse().to_cols_array_2d(),
-            color: (light * AIR_STRENGTH).extend(0.0).to_array(),
+            // What is added is a colour on the screen, so the strength goes
+            // in before a linear frame converts it.
+            color: space.color(light * AIR_STRENGTH).extend(0.0).to_array(),
         }
     }
 }
@@ -97,6 +109,32 @@ mod tests {
         let toward = at(20.0) / at(68.0);
         assert!((1.25..1.45).contains(&toward), "{toward}");
         assert!(at(0.0) > at(20.0) && at(180.0) < 1.0 && at(180.0) > 0.6);
+    }
+
+    /// Where the camera stands does not change the rays, however far out.
+    #[test]
+    fn the_rays_do_not_depend_on_the_place() {
+        let at = |position| {
+            let camera = FlyCamera {
+                position,
+                yaw: 1.0,
+                pitch: -0.3,
+                ..FlyCamera::default()
+            };
+            AirUniform::new(&camera, 1.5, Vec3::ONE, ShadingSpace::Gamma)
+        };
+        assert_eq!(at(Vec3::ZERO), at(Vec3::new(-229_376.0, 200_704.0, 9000.0)));
+    }
+
+    /// Over black, a linear frame shows the same light as a gamma one.
+    #[test]
+    fn linear_shading_adds_the_same_light() {
+        let light = Vec3::new(4.0, 2.0, 1.0);
+        let color = |space| AirUniform::new(&FlyCamera::default(), 1.0, light, space).color[0];
+        let (gamma, linear) = (color(ShadingSpace::Gamma), color(ShadingSpace::Linear));
+        assert_eq!(gamma, 4.0 * AIR_STRENGTH);
+        let shown = 1.055 * linear.powf(1.0 / 2.4) - 0.055;
+        assert!((shown - gamma).abs() < 1e-3, "{shown} against {gamma}");
     }
 
     #[test]

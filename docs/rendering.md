@@ -343,7 +343,7 @@ night.
 - **By distance**: even air, single scattering. Nothing for 250 units, then
   1 - 1/e of the rest for every 1150.
 - **Shadows**: each view ray is walked in 12 steps through the sun's shadow maps,
-  at half the frame's size, then smoothed over 4×4 pixels of like distance.
+  at half the frame's size, then smoothed over 4Ã—4 pixels of like distance.
 - It is added before the image space grades the frame. Not indoors, on the map
   or under water.
 - `bVolumetricLightingEnable=0` in the game's inis or `--no-air-light` leaves it
@@ -352,11 +352,12 @@ night.
 Measured on photographs of the original with the setting on and off, `SkyrimClear`
 from two places at five hours: the distances, the colour, the intensity's effect
 and that a little more comes from around the sun. Cost on an RX 9070 XT at
-1920×1080 with 4096 texel maps: about 0.4 ms.
+1920Ã—1080 with 4096 texel maps: about 0.4 ms.
 
 TODO(unverified): other weathers; the record's phase function, density, wind and
 range (not read, nearly the same in all). Not done: `iVolumetricLightingQuality`,
-interiors. The frame clips at 1 before the grade, which turns the brightest sky at
+interiors, particles and blended shapes (they get the light of the air before
+what lies behind them). The frame clips at 1 before the grade, which turns the brightest sky at
 dusk a little yellow. Far mountains the shadow maps do not hold throw no shadow
 into the air.
 
