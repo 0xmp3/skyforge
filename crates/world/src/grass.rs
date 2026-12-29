@@ -17,9 +17,10 @@
 //!   with: a layer's opacity, and for the base what the layers leave of 1.
 //!   UNVERIFIED (the weight factor).
 //! * It moves by up to `position range` units on X and Y, gets a random
-//!   turn of up to half a circle clockwise (measured, [`yaw`]), a scale of `1 ± height range` (all axes with "uniform scaling",
-//!   else Z only) and a brightness of `1 - u * color range`. UNVERIFIED
-//!   (distributions; the darkening-only colour variation).
+//!   turn of up to half a circle clockwise (measured, see `yaw`), a scale
+//!   of `1 ± height range` (all axes with "uniform scaling", else Z only)
+//!   and a brightness of `1 - u * color range`. UNVERIFIED (distributions;
+//!   the darkening-only colour variation).
 //! * It is dropped where the ground's slope is outside `min..=max slope`
 //!   degrees or the water rule (`units from water` and its type) fails.
 //! * With "fit to slope" it leans to the ground normal.
@@ -189,8 +190,8 @@ fn triangle(n: usize, col: f32, row: f32) -> [((usize, usize), f32); 3] {
 }
 
 /// The turn of a plant for a draw `u` in 0..1, radians counter-clockwise: up to
-/// half a circle clockwise. Thirteen plants of Riverwood's field, found one by
-/// one in photographs of the original, are turned by 20 to 150 degrees
+/// half a circle clockwise. Of 13 plants of Riverwood's field, found one by one
+/// in photographs of the original, 12 are turned by 20 to 150 degrees
 /// clockwise (docs/rendering.md). TODO(unverified): the ends of the range.
 fn yaw(u: f32) -> f32 {
     -u * std::f32::consts::PI

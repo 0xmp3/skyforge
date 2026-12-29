@@ -103,14 +103,16 @@ half the density 0.68 and 0.42.
 A plant is turned by up to half a circle clockwise, not any way round. The original
 puts the same plants in the same places every time, so the model was laid over
 photographs of Riverwood's field without mods (11:00 and 14:00, their mean) with every
-place, turn and size. Thirteen plants fit better than any other way of placing them
-there, blade for blade in the clearest (correlation 0.46, the next turn 0.18). They are
-turned by 20 to 150 degrees clockwise, stand on the ground, and are 0.6 to 1.3 times
-the model's size (the record says 0.62 to 1.38). Turned any way round, thirteen would
-all lie within some 130 degrees about once in 15,000 times. The same search is not
-equally good at every turn, but it finds plants outside that range in this engine's own
-picture (at 92 and 102 degrees). TODO(unverified): the ends of the
-range, and that it holds for other grass than the field's.
+place, turn and size, one plant blade for blade (correlation 0.46, the next turn 0.18).
+Of 13 plants of field grass with a score above 0.17, 12 are turned by 20 to 150 degrees
+clockwise, and so is the one plant of the kind with flowers that came out clearly. The
+thirteenth, one of the weakest, is at 235. Above 0.2 all lie inside. Turned any way
+round, 12 of 13 would lie within some 130 degrees about once in 800 times. The plants
+stand on the ground and are 0.6 to 1.3 times the model's size (the record says 0.62 to
+1.38). In the mirrored photograph the search finds nothing above 0.17. It does not see
+every turn equally well: in this engine's own picture, turned any way round, it found
+only 2 of 23 plants, both outside the range (258 and 268 degrees clockwise) and both
+named right. TODO(unverified): the ends of the range, and that it holds for other grass.
 
 A blade is not lit like the ground it stands on. It takes the ambient light its
 model's normals ask for and 0.3 of the sunlight that falls on the ground, whatever
