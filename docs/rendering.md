@@ -58,6 +58,8 @@ stables; correlation of the fine detail of open ground):
   the seven other ways 0.03 at most. Their bumps turn with them.
 - The squares' diagonals alternate: 0.80 instead of 0.63 on a slope by the stables,
   0.49 instead of 0.42 by the barn. The collision has the same triangles.
+- Footsteps sound of the texture with the most weight; of two at full strength, the
+  upper one (TODO(unverified)).
 
 TODO(unverified): the grass still takes a texture's share with each layer covering
 the ones below, and its height from a smooth surface instead of the triangles.
