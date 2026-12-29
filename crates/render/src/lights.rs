@@ -205,6 +205,10 @@ pub struct Lighting {
     /// Direction the sunlight travels (from the sun toward the scene).
     pub sun_direction: Vec3,
     pub sun_color: Vec3,
+    /// How much stronger than `sun_color` the sun lights surfaces: the
+    /// weather's image space's sunlight scale. The water, its glint and the
+    /// rain take the colour alone (TODO(unverified)).
+    pub sun_scale: f32,
     pub ambient: Vec3,
     /// Directional ambient, e.g. a weather's `DALC`, in the records' order
     /// +X, -X, +Y, -Y, +Z, -Z, each named for the way its light travels: a
@@ -225,6 +229,7 @@ impl Default for Lighting {
         Lighting {
             sun_direction: Vec3::new(-0.4, 0.5, -0.75).normalize(),
             sun_color: Vec3::new(1.0, 0.95, 0.85),
+            sun_scale: 1.0,
             ambient: Vec3::splat(0.35),
             ambient_cube: None,
             points: Vec::new(),
@@ -252,6 +257,7 @@ pub struct FrameUniform {
     pub eye: [f32; 4],
     /// Unit vector *toward* the sun.
     pub to_sun: [f32; 4],
+    /// rgb: the sun's colour times its scale; w: that scale.
     pub sun_color: [f32; 4],
     pub ambient: [f32; 4],
     /// rgb near colour, w near distance.
@@ -352,11 +358,15 @@ impl Lighting {
             }
         }
         let to_sun = (-self.sun_direction).normalize_or(Vec3::Z);
+        // Never 0: the water and the rain take the plain colour out again.
+        let scale = self.sun_scale.max(1e-3);
         FrameUniform {
             view_proj: view_proj.to_cols_array_2d(),
             eye: eye.extend(1.0).to_array(),
             to_sun: to_sun.extend(0.0).to_array(),
-            sun_color: space.color(self.sun_color).extend(1.0).to_array(),
+            sun_color: (space.color(self.sun_color) * scale)
+                .extend(scale)
+                .to_array(),
             ambient: space.color(self.ambient).extend(1.0).to_array(),
             fog_near,
             fog_far,
@@ -556,6 +566,43 @@ mod tests {
             ShadingSpace::Linear.target_format(F::Bgra8Unorm),
             F::Bgra8UnormSrgb
         );
+    }
+
+    #[test]
+    fn the_sun_is_scaled_and_the_water_is_not() {
+        let l = Lighting {
+            sun_color: Vec3::new(0.4, 0.2, 0.0),
+            sun_scale: 2.5,
+            ambient: Vec3::ZERO,
+            ..Lighting::default()
+        };
+        let u = l.uniform(Mat4::IDENTITY, Vec3::ZERO, ShadingSpace::Gamma);
+        assert_eq!(u.sun_color, [1.0, 0.5, 0.0, 2.5]);
+        assert_eq!(l.water_light(), Vec3::new(0.2, 0.1, 0.0));
+        // Even a scale of 0 leaves the plain colour to be had.
+        let none = Lighting {
+            sun_scale: 0.0,
+            ..l
+        };
+        let u = none.uniform(Mat4::IDENTITY, Vec3::ZERO, ShadingSpace::Gamma);
+        let plain = u.sun_color[0] / u.sun_color[3];
+        assert!(
+            (plain - 0.4).abs() < 1e-5 && u.sun_color[0] < 1e-3,
+            "{plain}"
+        );
+    }
+
+    /// What the water and the rain are lit with is the plain colour.
+    #[test]
+    fn water_and_rain_take_the_sun_without_its_scale() {
+        for src in [
+            include_str!("water.wgsl"),
+            include_str!("precipitation.wgsl"),
+        ] {
+            let readers = src.lines().filter(|l| l.contains("frame.sun_color"));
+            let readers: Vec<&str> = readers.map(str::trim).collect();
+            assert_eq!(readers, ["return frame.sun_color.rgb / frame.sun_color.w;"]);
+        }
     }
 
     #[test]

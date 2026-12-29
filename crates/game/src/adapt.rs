@@ -434,6 +434,8 @@ pub fn cell_lighting(l: Option<&CellLighting>) -> Lighting {
         air: None,
         sun_direction: sun_direction(l.directional_rot_xy, l.directional_rot_z),
         sun_color: color(l.directional),
+        // Indoors as stored: an interior's own scale was not compared yet.
+        sun_scale: 1.0,
         ambient: color(l.ambient),
         // What lights an interior: the CK wiki's "Lighting Template" says
         // the flat ambient colour only fills these six.

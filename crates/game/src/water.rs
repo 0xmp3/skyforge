@@ -461,6 +461,7 @@ mod tests {
         let f = style(&w).under_fog;
         assert_eq!((f.amount, f.near, f.far), (1.0, 0.0, 1000.0));
         let mut i = ImageSpace {
+            sunlight_scale: 1.0,
             id: GlobalFormId::new(0, 1),
             edid: String::new(),
             cinematic: sky_records::imagespace::Cinematic {
@@ -485,6 +486,7 @@ mod tests {
     #[test]
     fn an_image_space_is_a_colour_grade() {
         let i = ImageSpace {
+            sunlight_scale: 1.0,
             id: GlobalFormId::new(0, 0x946),
             edid: "UnderwaterImageSpace".into(),
             cinematic: sky_records::imagespace::Cinematic {

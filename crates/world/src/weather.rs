@@ -656,7 +656,13 @@ mod tests {
             .iter()
             .flat_map(|f| f.to_le_bytes())
             .collect();
+        // The sunlight scale is `HNAM`'s seventh float.
+        let hnam: Vec<u8> = [45.0f32, 7.0, 0.8, 4.0, 0.8, 1.0, 2.75, 0.05, 5.0]
+            .iter()
+            .flat_map(|f| f.to_le_bytes())
+            .collect();
         let mut imgs = sub(b"EDID", &zstr("Day"));
+        imgs.extend(sub(b"HNAM", &hnam));
         imgs.extend(sub(b"CNAM", &cnam));
         let imsp: Vec<u8> = [0u32, 0x700, 0x999, 0]
             .iter()
@@ -669,6 +675,7 @@ mod tests {
         let w = world_of(vec![("Test.esm", file)]).expect("world");
         let got = w.weather(gid(0x800)).expect("clear").image_spaces;
         assert_eq!((got[1].saturation, got[1].contrast), (1.5, 1.4));
+        assert_eq!(got[1].sunlight_scale, 2.75);
         for i in [0, 2, 3] {
             assert_eq!(got[i], crate::Grading::default(), "slot {i}");
         }

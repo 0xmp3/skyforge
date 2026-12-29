@@ -213,6 +213,7 @@ pub fn lighting(s: &SkyState, points: Vec<PointLight>) -> Lighting {
         fog: s.fog.as_ref().and_then(fog),
         sun_direction: -vec3(s.sun.to_light),
         sun_color: vec3(s.sunlight),
+        sun_scale: s.grading.sunlight_scale,
         ambient: vec3(s.ambient()),
         ambient_cube: Some(s.ambient_cube.map(vec3)),
         points,
@@ -1062,6 +1063,16 @@ mod tests {
         let mut still = SkyClock::new(9.0, 0.0);
         still.advance(100.0);
         assert_eq!(still.hour, 9.0);
+    }
+
+    /// The hour's image space says how strong the sun is.
+    #[test]
+    fn the_suns_scale_reaches_the_lighting() {
+        let mut w = weather();
+        let at_noon = |w: &Weather| lighting(&sky_state(w, &Timing::default(), 12.0), vec![]);
+        assert_eq!(at_noon(&w).sun_scale, 1.0);
+        w.image_spaces[1].sunlight_scale = 2.8;
+        assert_eq!(at_noon(&w).sun_scale, 2.8);
     }
 
     #[test]

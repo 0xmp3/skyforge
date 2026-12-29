@@ -118,8 +118,13 @@ fn fs_precip(in: PrecipOut) -> @location(0) vec4<f32> {
     let t = textureSample(t_particle, s_particle, in.uv);
     // Lit by the sky alone: drops and flakes have no facing.
     // The floor keeps them readable against a dark storm sky.
-    let light = ambient_light(vec3<f32>(0.0, 0.0, 1.0)) + frame.sun_color.rgb * 0.5 + vec3<f32>(0.35);
+    let light = ambient_light(vec3<f32>(0.0, 0.0, 1.0)) + sun_unscaled() * 0.5 + vec3<f32>(0.35);
     let rgb = apply_fog(t.rgb * max(light, vec3<f32>(0.0)), in.world);
     // Drops above the water show to an eye under it through the surface.
     return vec4<f32>(rgb, t.a * in.alpha * through_surface(in.world));
+}
+
+// The sun's own colour, without the scale it lights surfaces with.
+fn sun_unscaled() -> vec3<f32> {
+    return frame.sun_color.rgb / frame.sun_color.w;
 }

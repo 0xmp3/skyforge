@@ -22,6 +22,9 @@ use sky_records::{Imgs, RecordBody, RecordView};
 use crate::error::Result;
 use crate::index::World;
 
+/// Which of `HNAM`'s floats is the sunlight scale (xEdit's order).
+const SUNLIGHT_SCALE: usize = 6;
+
 /// A resolved `IMGS`, reduced to the grade the renderer applies.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImageSpace {
@@ -31,6 +34,8 @@ pub struct ImageSpace {
     pub cinematic: Cinematic,
     /// `TNAM`; no tint when the record has none.
     pub tint: Tint,
+    /// `HNAM`'s sunlight scale; 1 when the record has none.
+    pub sunlight_scale: f32,
 }
 
 /// The values of an image space the frame is graded with, or a blend of
@@ -45,6 +50,10 @@ pub struct Grading {
     pub tint: [f32; 3],
     /// Share of the tint, 0..1.
     pub tint_amount: f32,
+    /// What the sun's light is multiplied by (the CK wiki's "ImageSpace"
+    /// page, a search excerpt: it scales the sunlight). No part of the
+    /// grade: it goes to the lighting.
+    pub sunlight_scale: f32,
 }
 
 impl Default for Grading {
@@ -56,6 +65,7 @@ impl Default for Grading {
             contrast: 1.0,
             tint: [0.0; 3],
             tint_amount: 0.0,
+            sunlight_scale: 1.0,
         }
     }
 }
@@ -76,6 +86,7 @@ impl From<&ImageSpace> for Grading {
             contrast: finite(i.cinematic.contrast, 1.0, 16.0),
             tint: i.tint.color.map(|c| finite(c, 0.0, 1.0)),
             tint_amount: finite(i.tint.amount, 0.0, 1.0),
+            sunlight_scale: finite(i.sunlight_scale, 1.0, 16.0),
         }
     }
 }
@@ -98,6 +109,7 @@ impl Grading {
             contrast: sum(&|g| g.contrast),
             tint,
             tint_amount,
+            sunlight_scale: sum(&|g| g.sunlight_scale),
         }
     }
 }
@@ -123,6 +135,7 @@ impl World<'_> {
             edid: i.edid.to_string(),
             cinematic: i.cinematic.unwrap_or_default(),
             tint: i.tint.unwrap_or_default(),
+            sunlight_scale: i.hdr.map_or(1.0, |h| h[SUNLIGHT_SCALE]),
         })
     }
 }
@@ -141,6 +154,7 @@ mod tests {
                 contrast: cinematic[2],
             },
             tint: Tint { amount, color },
+            sunlight_scale: 1.0,
         }
     }
 
@@ -153,6 +167,21 @@ mod tests {
         ));
         assert_eq!((g.saturation, g.brightness, g.contrast), (1.0, 16.0, 0.0));
         assert_eq!((g.tint, g.tint_amount), ([1.0, 0.0, 0.0], 0.0));
+    }
+
+    #[test]
+    fn the_sunlight_scale_blends_and_stays_in_range() {
+        let with = |sunlight_scale| {
+            Grading::from(&ImageSpace {
+                sunlight_scale,
+                ..space([1.0; 3], 0.0, [0.0; 3])
+            })
+        };
+        assert_eq!(Grading::default().sunlight_scale, 1.0);
+        let m = Grading::mix(&[(with(2.0), 0.25), (with(3.0), 0.75)]);
+        assert_eq!(m.sunlight_scale, 2.75);
+        let wild = [f32::NAN, -2.0, 1e30].map(|v| with(v).sunlight_scale);
+        assert_eq!(wild, [1.0, 0.0, 16.0]);
     }
 
     #[test]
