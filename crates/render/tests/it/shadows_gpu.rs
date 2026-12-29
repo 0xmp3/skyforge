@@ -8,6 +8,7 @@ use sky_render::batch::{ActorTint, SkinnedItem};
 use sky_render::batch::{Batch, DrawItem, FramePlan, InstanceRaw, MaterialId, MeshId};
 use sky_render::grass::{GrassBatch, GrassInstance};
 use sky_render::lod::LodShape;
+use sky_render::lod_trees::{TreeBillboards, TreeInstance};
 use sky_render::material::TextureSlots;
 use sky_render::material::{
     AlphaBlend, AlphaCompare, AlphaState, AlphaTest, BlendFactor, Material,
@@ -431,8 +432,9 @@ fn every_kind_of_ground_is_shaded() {
         });
         r.set_lod_ranges(id, std::iter::once(0..6).collect());
     };
-    let kinds: [(&str, &dyn Fn(&mut Renderer)); 3] = [
-        ("landscape", &landscape),
+    type Lay<'a> = &'a dyn Fn(&mut Renderer);
+    let kinds = [
+        ("landscape", &landscape as Lay<'_>),
         ("grass", &grass),
         ("distant", &distant),
     ];
@@ -447,6 +449,44 @@ fn every_kind_of_ground_is_shaded() {
             let got = centre(&s.shoot(&camera, &plan));
             assert!(got.abs_diff(want) <= 4, "{name} at {x}: {got}, not {want}");
         }
+    }
+}
+
+/// A distant tree is a card turned to the eye: seen from the side, 50 units
+/// up it, in the wall's shadow and past its end.
+#[test]
+#[ignore = "needs a GPU"]
+fn a_distant_tree_is_shaded() {
+    // Its normal leans from up toward the eye (0.7 to 1), its light from there.
+    let lit = 255.0 * (0.2 + to_sun().z / 0.7f32.hypot(1.0));
+    for (x, want) in [(100.0, SHADED), (300.0, lit.round() as u8)] {
+        let mut s = Stage::new();
+        s.r.write_rgba_texture("atlas", 1, 1, &[255; 4])
+            .expect("atlas");
+        let foot = Vec3::X * x;
+        let trees = s.r.upload_tree_lod(&TreeBillboards {
+            atlas: "atlas".into(),
+            instances: vec![TreeInstance {
+                position: foot.to_array(),
+                size: [200.0; 2],
+                uv: [0, 0, u16::MAX, u16::MAX],
+            }],
+            bounds: Aabb {
+                min: foot - 200.0,
+                max: foot + 200.0,
+            },
+        });
+        s.r.show_tree_lod(trees, true);
+        let camera = FlyCamera {
+            position: foot + Vec3::new(0.0, -300.0, 50.0),
+            yaw: 90f32.to_radians(),
+            ..FlyCamera::default()
+        };
+        let solid = (s.wall, s.white);
+        let mut plan = FramePlan::default();
+        maps(&mut plan, &camera, 2048, |_| Some((solid, Vec3::ZERO)));
+        let got = centre(&s.shoot(&camera, &plan));
+        assert!(got.abs_diff(want) <= 4, "at {x}: {got}, not {want}");
     }
 }
 
