@@ -175,7 +175,7 @@ struct Args {
     /// `fGrassStartFadeDistance`; without it the ini's, else 7000.
     #[arg(long)]
     grass_fade_distance: Option<f32>,
-    /// Grid spacing of the grass, as the original's `iMinGrassSize`
+    /// Least spacing of the grass, as the original's `iMinGrassSize`
     /// (larger: thinner grass).
     #[arg(long, default_value_t = sky_world::grass::DEFAULT_MIN_GRASS_SIZE)]
     grass_size: f32,
