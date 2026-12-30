@@ -495,7 +495,7 @@ impl RenderSink for Renderer {
         Renderer::set_grade_change(self, change);
     }
     fn set_character_light(&mut self, on: bool) {
-        Renderer::set_character_light_off(self, !on);
+        Renderer::set_character_light(self, on);
     }
     fn write_rgba_texture(
         &mut self,

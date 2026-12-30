@@ -480,16 +480,19 @@ strong, from below and a little from the north, so that chins, noses and arms ar
 underneath. It joins the other lights before the surface's colour, without highlight and
 shadow.
 
-- **Strength.** 1.25 times the mean brightness of the frame before its image space, as the
+- **Strength.** 1.2 times the mean brightness of the frame before its image space, as the
   contrast's eye has it by now, at most 0.6. So it is strong toward a bright sky and weak at
-  night. A place without an image space takes 0.3 for the brightness.
+  night. A place without an image space takes 0.3 for the brightness, and so does every frame
+  under `--no-image-space`. The item view, the maps, menus' own scenes and the book being read
+  have none of the light.
 - **Where it is from** (this fork only): the two halves, the second one's way and a strength
   with a ceiling read from a texture are facts from Community Shaders
   (`doodlum/skyrim-community-shaders`, GPL-3.0), the names of its numbers from
   CommonLibSSE-NG. No code of theirs.
 - **Measured** in the original in frozen time, `cl on` against `cl off`, 24 views. The strengths
-  there run from 0.2 to 0.6; the rule misses them by 0.047 on average, one strength for all by
-  0.106. Fitted without the four nights it meets those within 0.012. The second half comes out
+  there run from 0.2 to 0.6; the rule misses them by 0.042 on average, one strength for all by
+  0.102. Drawn, the light is 0.89 to 1.27 times the original's in eight views, strongest over it
+  toward the sun's side and in snow, and brings the figure nearer in all of them. The second half comes out
   between 0.2 and 0.6 of the first in 19 fits, and makes each of them better.
 - **Soft lighting on skin is not missing:** with the light off, the original's skin is as
   drawn here (mean error 10 of 255); with soft lighting it would be 16 to 22.

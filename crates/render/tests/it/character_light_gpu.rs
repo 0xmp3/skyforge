@@ -4,9 +4,11 @@
 //! `cargo test -p sky-render --test it character_light_gpu:: -- --ignored`
 
 use glam::{Mat4, Vec3};
-use sky_render::batch::{Batch, FramePlan, InstanceRaw, SkinnedBatch, SkinnedInstanceRaw};
+use sky_render::batch::{
+    Batch, BloodDraw, BloodInstanceRaw, FramePlan, InstanceRaw, SkinnedBatch, SkinnedInstanceRaw,
+};
 use sky_render::character_light::{UNSEEN, light};
-use sky_render::material::Material;
+use sky_render::material::{Material, TextureSlots};
 use sky_render::skin::SkinVertex;
 use sky_render::{
     ColorGrade, FlyCamera, Gpu, Indices, Lighting, Offscreen, PackedMesh, Renderer, ShadingSpace,
@@ -19,21 +21,46 @@ const SIZE: u32 = 64;
 #[derive(Clone, Copy, PartialEq)]
 enum What {
     Thing,
-    /// Worn or held by a creature, or its skin.
+    /// Worn by a creature.
     Worn,
+    /// The same glowing, with an emittance colour and without one.
+    WornGlowing,
+    WornPlainGlow,
+    /// Its skin, half as bright as the rest, and white blood over it.
     Skin,
+    Bloody,
+    /// On bones, but no creature.
+    Book,
+    /// The first person's.
+    Arms,
 }
+
+impl What {
+    fn skinned(self) -> bool {
+        matches!(self, What::Skin | What::Bloody | What::Book | What::Arms)
+    }
+}
+
+/// How bright the skin's own colour is.
+const SKIN: f32 = 128.0 / 255.0;
 
 struct Dark {
     gpu: Gpu,
     r: Renderer,
+    /// A normal map of one colour.
+    bumps: Option<&'static str>,
 }
 
 impl Dark {
     fn new() -> Dark {
+        Dark::shaded(ShadingSpace::Gamma)
+    }
+
+    fn shaded(space: ShadingSpace) -> Dark {
         let gpu = pollster::block_on(Gpu::headless()).expect("gpu");
-        let r = Renderer::new(&gpu, Offscreen::FORMAT, ShadingSpace::Gamma);
-        Dark { gpu, r }
+        let r = Renderer::new(&gpu, Offscreen::FORMAT, space);
+        let bumps = None;
+        Dark { gpu, r, bumps }
     }
 
     /// The middle of the square (`normal`, in the way of a look along `look`)
@@ -52,7 +79,11 @@ impl Dark {
             normal: normal.to_array(),
             tangent: normal.any_orthonormal_vector().extend(1.0).to_array(),
             uv: [0.0, 0.0],
-            color: [255; 4],
+            color: if what.skinned() {
+                [128, 128, 128, 255]
+            } else {
+                [255; 4]
+            },
         };
         let mesh = PackedMesh {
             vertices: vec![v(-9.0, -9.0), v(9.0, -9.0), v(9.0, 9.0), v(-9.0, 9.0)],
@@ -63,10 +94,22 @@ impl Dark {
         let r = &mut self.r;
         let material = r.add_material(&Material {
             two_sided: true,
+            vertex_colors: true,
+            textures: TextureSlots {
+                normal: self.bumps.map(Into::into),
+                ..TextureSlots::default()
+            },
+            external_emittance: true,
+            own_emit: true,
+            emissive_color: [0.25; 3],
+            emissive_multiple: f32::from(u8::from(matches!(
+                what,
+                What::WornGlowing | What::WornPlainGlow
+            ))),
             ..Material::default()
         });
         let mut plan = FramePlan::default();
-        if what == What::Skin {
+        if what.skinned() {
             let vertex = SkinVertex {
                 bones: [0; 4],
                 weights: [1.0, 0.0, 0.0, 0.0],
@@ -81,16 +124,45 @@ impl Dark {
                 morph: 0.0,
                 skin: 0,
                 hair: 0,
+                creature: u32::from(what != What::Book),
             });
-            plan.skinned.push(SkinnedBatch {
+            let ranges: Vec<_> = std::iter::once(0..6).collect();
+            if what == What::Bloody {
+                // The box: 40 units each way about the square.
+                let row = |way: Vec3| (way / 40.0).extend(-way.dot(look * 100.0) / 40.0);
+                plan.blood.push(BloodDraw {
+                    mesh,
+                    material: r.add_material(&Material {
+                        two_sided: true,
+                        ..Material::default()
+                    }),
+                    ranges: ranges.clone(),
+                    instance: BloodInstanceRaw {
+                        model: Mat4::IDENTITY.to_cols_array_2d(),
+                        rows: [side, up, normal].map(|w| row(w).to_array()),
+                        palette: 0,
+                        morph: 0.0,
+                    },
+                });
+            }
+            let batch = SkinnedBatch {
                 mesh,
                 material,
                 instance: 0,
-                ranges: std::iter::once(0..6).collect(),
-            });
+                ranges,
+            };
+            if what == What::Arms {
+                plan.view_model.skinned.push(batch);
+            } else {
+                plan.skinned.push(batch);
+            }
         } else {
             let mut instance = InstanceRaw::new(Mat4::IDENTITY);
-            instance.emittance[3] = if what == What::Worn { 2.0 } else { 0.0 };
+            instance.emittance = match what {
+                What::Worn | What::WornPlainGlow => [0.0, 0.0, 0.0, 2.0],
+                What::WornGlowing => [1.0, 1.0, 1.0, 3.0],
+                _ => [0.0; 4],
+            };
             plan.instances.push(instance);
             plan.opaque.push(Batch {
                 mesh: r.upload_mesh(&mesh),
@@ -139,13 +211,22 @@ fn creatures_and_what_they_wear_get_it_and_nothing_else() {
     let want = light(Vec3::X, Vec3::X, UNSEEN);
     assert!(want > 0.3);
     assert_eq!(facing(What::Thing), 0.0);
-    for what in [What::Worn, What::Skin] {
+    assert_eq!(facing(What::Book), 0.0);
+    for (what, want) in [
+        (What::Worn, want),
+        (What::WornGlowing, want + 0.25),
+        (What::WornPlainGlow, want + 0.25),
+        (What::Skin, want * SKIN),
+        (What::Bloody, want),
+        (What::Arms, want * SKIN),
+    ] {
         let got = facing(what);
         assert!(close(got, want), "{got} for {want}");
     }
-    d.r.set_character_light_off(true);
+    assert!(d.r.character_light());
+    d.r.set_character_light(false);
     assert_eq!(d.see(What::Skin, Vec3::NEG_X, Vec3::X, 0.0, None), 0.0);
-    d.r.set_character_light_off(false);
+    d.r.set_character_light(true);
     d.r.set_world_hidden(true);
     let menu = d.see(What::Skin, Vec3::NEG_X, Vec3::X, 0.0, None);
     assert_eq!(menu, 0.0, "a menu's own scene");
@@ -167,11 +248,11 @@ fn it_comes_from_the_eye_and_from_below() {
             Vec3::new(0.0, 0.8, -0.6),
         ] {
             let got = d.see(What::Skin, normal, look, 0.0, None);
-            let want = light(normal, -look, UNSEEN);
+            let want = light(normal, -look, UNSEEN) * SKIN;
             assert!(close(got, want), "{look} {normal}: {got} for {want}");
         }
     }
-    assert!(d.see(What::Skin, Vec3::NEG_Z, Vec3::X, 0.0, None) > 0.1);
+    assert!(d.see(What::Skin, Vec3::NEG_Z, Vec3::X, 0.0, None) > 0.05);
 }
 
 /// The second frame knows the first's brightness; one without an image space
@@ -189,13 +270,40 @@ fn it_follows_the_brightness_of_the_frame() {
         for _ in 0..3 {
             d.see(What::Thing, Vec3::X, Vec3::X, sky, Some(space));
         }
-        d.see(What::Skin, Vec3::NEG_X, Vec3::X, sky, Some(space)) / 0.8
+        d.see(What::Worn, Vec3::NEG_X, Vec3::X, sky, Some(space)) / 0.8
     };
     let (bright, dim) = (second(0.35), second(0.1));
     // The square is black in the frames before, a small part of them.
     assert!((0.08..0.15).contains(&dim), "{dim}");
     assert!((0.35..0.5).contains(&bright), "{bright}");
     d.see(What::Thing, Vec3::X, Vec3::X, 0.1, None);
-    let plain = d.see(What::Skin, Vec3::NEG_X, Vec3::X, 0.1, None);
+    let plain = d.see(What::Worn, Vec3::NEG_X, Vec3::X, 0.1, None);
     assert!(close(plain, light(Vec3::X, Vec3::X, UNSEEN)), "{plain}");
+}
+
+/// The normal is the bumped one: a map that leans every normal over takes light
+/// from a square that faces the eye.
+#[test]
+#[ignore = "needs a GPU"]
+fn a_normal_map_turns_the_surface_away_from_it() {
+    let mut d = Dark::new();
+    let lean = (Vec3::new(0.8, 0.0, 0.6) * 127.5 + 127.5).round();
+    let texel = [lean.x as u8, lean.y as u8, lean.z as u8, 255];
+    let map = super::materials_gpu::image(4, 4, |_, _| texel);
+    d.r.upload_texture("lean", &map).expect("upload");
+    // Level, so that no lean the map can give turns it down.
+    let flat = d.see(What::Worn, Vec3::NEG_X, Vec3::X, 0.0, None);
+    d.bumps = Some("lean");
+    let leant = d.see(What::Worn, Vec3::NEG_X, Vec3::X, 0.0, None);
+    assert!(leant < flat * 0.9, "{leant} of {flat}");
+}
+
+/// Shaded in linear light it is as bright on the screen.
+#[test]
+#[ignore = "needs a GPU"]
+fn it_is_as_bright_in_linear_shading() {
+    let mut d = Dark::shaded(ShadingSpace::Linear);
+    let got = d.see(What::Worn, Vec3::NEG_X, Vec3::X, 0.0, None);
+    let want = light(Vec3::X, Vec3::X, UNSEEN);
+    assert!(close(got, want), "{got} for {want}");
 }

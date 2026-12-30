@@ -85,7 +85,7 @@ const COVER: u32 = 536870912u;
 @group(0) @binding(4) var t_eye: texture_2d<f32>;
 
 // The character light (`character_light.rs`).
-const CREATURE_PER_BRIGHTNESS: f32 = 1.25;
+const CREATURE_PER_BRIGHTNESS: f32 = 1.2;
 const CREATURE_MOST: f32 = 0.6;
 const CREATURE_BELOW: f32 = 0.35;
 const CREATURE_FROM_BELOW: vec3<f32> = vec3<f32>(0.0, 0.1644, -0.9864);
@@ -413,8 +413,8 @@ struct VsSkinnedIn {
     @location(11) morph: vec3<f32>,
     @location(12) palette: u32,
     @location(13) morph_factor: f32,
-    // Packed skin tone and hair colour.
-    @location(14) tints: vec2<u32>,
+    // Packed skin tone and hair colour, and 1 for a creature.
+    @location(14) tints: vec3<u32>,
     // Normal and tangent offsets toward the weight sibling, halved, as
     // snorm16 pairs: (n.x, n.y), (n.z, t.x), (t.y, t.z).
     @location(15) morph_dirs: vec3<u32>,
@@ -455,7 +455,9 @@ fn vs_skinned(v: VsSkinnedIn) -> VsOut {
         tangent = vec4<f32>(select(v.tangent.xyz, normalize(t), dot(t, t) > 1e-8), v.tangent.w);
     }
     var o = shade_vertex(model, position, normal, tangent, v.uv, v.color, v.tints.x, v.tints.y);
-    o.creature = creature_strength();
+    if v.tints.z == 1u {
+        o.creature = creature_strength();
+    }
     return o;
 }
 
@@ -552,6 +554,8 @@ fn vs_blood(v: VsBloodIn) -> VsOut {
     let uv = vec2<f32>(local.x + 0.5, 0.5 - local.y);
     var o = shade_vertex(model, position, v.normal, vec4<f32>(t, w), uv, vec4<f32>(1.0), 0u, 0u);
     o.blood = vec4<f32>(local, dot(n, normalize(v.p2.xyz)));
+    // It lies on a creature.
+    o.creature = creature_strength();
     return o;
 }
 

@@ -22,10 +22,11 @@
 //! **Measured:** photographs of the original in frozen time with the light on
 //! and off (console `cl on`, `cl off`), 24 views: a place at eleven hours, in
 //! clouds and snow, looks all around it, and two halls. The strength (0.2 to 0.6)
-//! follows the brightness of our own frame with a mean error of 0.047; one
-//! strength for all of them has 0.106. Fitted without the nights it meets them
-//! within 0.012, without the clouds and the snow those within 0.1. The second half comes out at 0.2 to 0.6 of the first in 19 fits, never
-//! below 0, and each fits better with it.
+//! follows the brightness of our own frame with a mean error of 0.042; one
+//! strength for all of them has 0.102. The second half comes out at 0.2 to 0.6 of
+//! the first in 19 fits, never below 0, and each fits better with it. As drawn,
+//! the light is 0.89 to 1.27 times the original's in eight views, and the figure
+//! is nearer the photograph with it in every one.
 //!
 //! TODO(unverified): what the original's texture holds (the mean brightness is
 //! what fits); [`MOST`], about the strongest seen; whether the second half
@@ -36,7 +37,7 @@
 use glam::Vec3;
 
 /// The light's strength for a frame of brightness 1.
-pub const PER_BRIGHTNESS: f32 = 1.25;
+pub const PER_BRIGHTNESS: f32 = 1.2;
 /// The strongest it gets.
 pub const MOST: f32 = 0.6;
 /// The second half's strength, in the first's.
@@ -77,7 +78,7 @@ mod tests {
     #[test]
     fn it_follows_the_brightness_up_to_a_ceiling() {
         let facing = |b| light(Vec3::X, Vec3::X, b);
-        assert!((facing(0.1) - 0.125).abs() < 1e-6);
+        assert!((facing(0.1) - 0.12).abs() < 1e-6);
         assert_eq!(facing(0.9), MOST);
         // From the side nothing, from below the second half.
         assert_eq!(light(Vec3::Y, Vec3::X, 0.9), MOST * BELOW * FROM_BELOW.y);

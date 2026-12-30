@@ -156,6 +156,20 @@ fn the_character_light_follows_its_setting() {
     }
 }
 
+/// The way round: on is on in the renderer the game draws with.
+#[test]
+#[ignore = "needs a GPU"]
+fn the_renderer_does_as_the_character_lights_setting_says() {
+    let gpu = pollster::block_on(sky_render::Gpu::headless()).expect("gpu");
+    let format = sky_render::Offscreen::FORMAT;
+    let mut r = sky_render::Renderer::new(&gpu, format, sky_render::ShadingSpace::Gamma);
+    for on in [false, true] {
+        let sink: &mut dyn sky_game::sink::RenderSink = &mut r;
+        sink.set_character_light(on);
+        assert_eq!(r.character_light(), on);
+    }
+}
+
 /// The whole way on the game's movie and data: the pause key, the settings,
 /// a change that works at once and is in the file after the list is left.
 #[test]

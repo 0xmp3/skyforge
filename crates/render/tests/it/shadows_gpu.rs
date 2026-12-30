@@ -360,6 +360,7 @@ fn an_actors_shape_casts_where_its_bones_are() {
             palette: 0,
             morph: 0.0,
             tint: ActorTint::default(),
+            creature: true,
             ranges: std::iter::once(0..6).collect(),
             blended: false,
             center: Vec3::ZERO,

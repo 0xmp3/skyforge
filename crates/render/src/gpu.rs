@@ -205,8 +205,8 @@ pub struct Renderer {
     air_light: air_light_pass::AirLightPass,
     /// [`Renderer::set_occlusion_off`].
     occlusion_off: bool,
-    /// [`Renderer::set_character_light_off`].
-    character_light_off: bool,
+    /// [`Renderer::set_character_light`].
+    character_light: bool,
     /// Ambient occlusion, over the opaque world.
     occlusion: occlusion_pass::OcclusionPass,
     /// The world map is drawn ([`Renderer::set_map_view`]).
@@ -826,7 +826,7 @@ impl Renderer {
             eye_step: None,
             air_light,
             occlusion_off: false,
-            character_light_off: false,
+            character_light: true,
             occlusion,
             map_view: false,
             plain: false,
@@ -896,9 +896,14 @@ impl Renderer {
         self.occlusion_off = off;
     }
 
-    /// Leaves out the light on creatures ([`crate::character_light`]).
-    pub fn set_character_light_off(&mut self, off: bool) {
-        self.character_light_off = off;
+    /// Draws the light on creatures, or leaves it out ([`crate::character_light`]).
+    pub fn set_character_light(&mut self, on: bool) {
+        self.character_light = on;
+    }
+
+    /// Whether [`Renderer::set_character_light`] is on, as it is at first.
+    pub fn character_light(&self) -> bool {
+        self.character_light
     }
 
     /// Leaves out the light in the air (`bVolumetricLightingEnable=0`).
@@ -1807,7 +1812,7 @@ impl Renderer {
         if let Some(z) = surface {
             frame = frame.under_water(z);
         }
-        let on_creatures = world && !self.character_light_off;
+        let on_creatures = world && self.character_light;
         frame.to_sun[3] = f32::from(u8::from(on_creatures));
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&frame));
