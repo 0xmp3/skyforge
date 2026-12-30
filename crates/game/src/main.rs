@@ -170,6 +170,10 @@ struct Args {
     /// Do not darken corners (ambient occlusion; as `bSAOEnable=0`).
     #[arg(long)]
     no_occlusion: bool,
+    /// Do not draw the light creatures have of their own (the journal's
+    /// setting, off).
+    #[arg(long)]
+    no_character_light: bool,
     /// Camera yaw and pitch in degrees at the start of `--worldspace` or
     /// `--cell` (yaw 0 looks east, 90 north), for screenshots.
     #[arg(long, num_args = 2, value_names = ["YAW", "PITCH"], allow_negative_numbers = true)]
@@ -2014,6 +2018,9 @@ fn session_config(
     }
     if args.no_autosave {
         settings.force(settings::SAVE_ON_TRAVEL, 0.0);
+    }
+    if args.no_character_light {
+        settings.force(settings::CHARACTER_LIGHT, 0.0);
     }
     controls.invert_y = settings.on(settings::INVERT_Y);
     controls.sensitivity = settings.get(settings::SENSITIVITY);

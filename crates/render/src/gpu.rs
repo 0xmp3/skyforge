@@ -205,6 +205,8 @@ pub struct Renderer {
     air_light: air_light_pass::AirLightPass,
     /// [`Renderer::set_occlusion_off`].
     occlusion_off: bool,
+    /// [`Renderer::set_character_light_off`].
+    character_light_off: bool,
     /// Ambient occlusion, over the opaque world.
     occlusion: occlusion_pass::OcclusionPass,
     /// The world map is drawn ([`Renderer::set_map_view`]).
@@ -697,6 +699,17 @@ impl Renderer {
             wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
         )];
         frame_entries.extend(shadow_pass::ShadowPass::layout_entries(shadowed));
+        // Read per vertex: the fragment stage has no texture to spare.
+        frame_entries.push(wgpu::BindGroupLayoutEntry {
+            binding: 4,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        });
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("frame"),
             entries: &frame_entries,
@@ -739,29 +752,31 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let frame_group = shadows.frame_group(&device, &frame_layout, &frame_buffer, true);
+        let grade = grade_pass::GradePass::new(&device, &queue);
+        let group =
+            |frame, lit| shadows.frame_group(&device, &frame_layout, frame, &grade.eye_view, lit);
+        let frame_group = group(&frame_buffer, true);
         let view_model_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("view model frame"),
             size: size_of::<FrameUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let view_model_group =
-            shadows.frame_group(&device, &frame_layout, &view_model_buffer, true);
+        let view_model_group = group(&view_model_buffer, true);
         let close_up_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("close up frame"),
             size: size_of::<FrameUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let close_up_group = shadows.frame_group(&device, &frame_layout, &close_up_buffer, true);
+        let close_up_group = group(&close_up_buffer, true);
         let item_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("item view frame"),
             size: size_of::<FrameUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let item_group = shadows.frame_group(&device, &frame_layout, &item_buffer, false);
+        let item_group = group(&item_buffer, false);
         let fallbacks = Fallbacks {
             white: solid_texture(&device, &queue, [255; 4]),
             grey: solid_texture(&device, &queue, [128, 128, 128, 255]),
@@ -773,7 +788,6 @@ impl Renderer {
         let terrain = terrain::TerrainPass::new(&device, &frame_layout, shadowed);
         let sky = sky_pass::SkyPass::new(&device, &frame_layout, color_format);
         let water = water_pass::WaterPass::new(&device, &frame_layout);
-        let grade = grade_pass::GradePass::new(&device);
         let occlusion = occlusion_pass::OcclusionPass::new(&device, &frame_layout, color_format);
         let air_light =
             air_light_pass::AirLightPass::new(&device, &frame_layout, color_format, shadowed);
@@ -812,6 +826,7 @@ impl Renderer {
             eye_step: None,
             air_light,
             occlusion_off: false,
+            character_light_off: false,
             occlusion,
             map_view: false,
             plain: false,
@@ -879,6 +894,11 @@ impl Renderer {
     /// Leaves out the ambient occlusion (`bSAOEnable=0`).
     pub fn set_occlusion_off(&mut self, off: bool) {
         self.occlusion_off = off;
+    }
+
+    /// Leaves out the light on creatures ([`crate::character_light`]).
+    pub fn set_character_light_off(&mut self, off: bool) {
+        self.character_light_off = off;
     }
 
     /// Leaves out the light in the air (`bVolumetricLightingEnable=0`).
@@ -1787,6 +1807,8 @@ impl Renderer {
         if let Some(z) = surface {
             frame = frame.under_water(z);
         }
+        let on_creatures = world && !self.character_light_off;
+        frame.to_sun[3] = f32::from(u8::from(on_creatures));
         self.queue
             .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&frame));
         let need = plan.instances.len() as u64;
@@ -1874,7 +1896,8 @@ impl Renderer {
         if self.shadows.prepare(&self.device, &self.queue, plan) {
             let group = |frame| {
                 let (device, layout) = (&self.device, &self.frame_layout);
-                self.shadows.frame_group(device, layout, frame, true)
+                let eye = &self.grade.eye_view;
+                self.shadows.frame_group(device, layout, frame, eye, true)
             };
             self.frame_group = group(&self.frame_buffer);
             self.view_model_group = group(&self.view_model_buffer);
@@ -2146,6 +2169,7 @@ impl Renderer {
             if let Some(z) = surface {
                 frame = frame.under_water(z).uncovered();
             }
+            frame.to_sun[3] = f32::from(u8::from(on_creatures));
             let (buffer, group) = if is_close_up {
                 (&self.close_up_buffer, &self.close_up_group)
             } else {
@@ -2200,7 +2224,7 @@ impl Renderer {
                 self.eye_step.map_or(1.0, crate::grade::eye_share),
             );
         } else {
-            self.grade.forget_mean();
+            self.grade.forget_mean(&self.queue);
         }
         // The chosen item of the item menus, over the finished frame: the
         // place's light, fog and grade are not the item view's.

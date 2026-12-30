@@ -22,7 +22,7 @@ use sky_runtime::player_controls::PlayerControls;
 use super::Session;
 use crate::audio::AudioOut;
 use crate::keys::KeyAction;
-use crate::settings::BRIGHTNESS;
+use crate::settings::{BRIGHTNESS, CHARACTER_LIGHT};
 
 /// `SittingAngleLimit` in `Skyrim.esm`.
 pub const SITTING_ANGLE_LIMIT: GlobalFormId = GlobalFormId(0x0007_F8F0);
@@ -79,6 +79,7 @@ impl<A: AudioOut> Session<A> {
             fade: l.fade,
         });
         render.set_grade_change(brightened(change, self.settings.get(BRIGHTNESS)));
+        render.set_character_light(self.settings.on(CHARACTER_LIGHT));
     }
 
     /// The frame's part: what was just taken is let go, the fade goes on

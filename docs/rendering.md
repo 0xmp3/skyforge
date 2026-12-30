@@ -471,6 +471,34 @@ edges are, its near plane. The fifth lamp's shadows vanish at once as another co
 nearer. Spotlights and hemispheres shine all around here, and so do their shadows.
 Places indoors that show the sky have the sun's shadows instead.
 
+## The character light
+
+Creatures have a white light of their own (`crates/render/src/character_light.rs`), day
+and night, in and out: skin, hair, clothes, armour, weapons get it (shields and quivers here too, not photographed); the world
+around them does not, nor what an idle has them hold (a mug). One half comes from the eye, `max(dot(n, eye), 0)`; the other, 0.35 as
+strong, from below and a little from the north, so that chins, noses and arms are not black
+underneath. It joins the other lights before the surface's colour, without highlight and
+shadow.
+
+- **Strength.** 1.25 times the mean brightness of the frame before its image space, as the
+  contrast's eye has it by now, at most 0.6. So it is strong toward a bright sky and weak at
+  night. A place without an image space takes 0.3 for the brightness.
+- **Where it is from** (this fork only): the two halves, the second one's way and a strength
+  with a ceiling read from a texture are facts from Community Shaders
+  (`doodlum/skyrim-community-shaders`, GPL-3.0), the names of its numbers from
+  CommonLibSSE-NG. No code of theirs.
+- **Measured** in the original in frozen time, `cl on` against `cl off`, 24 views. The strengths
+  there run from 0.2 to 0.6; the rule misses them by 0.047 on average, one strength for all by
+  0.106. Fitted without the four nights it meets those within 0.012. The second half comes out
+  between 0.2 and 0.6 of the first in 19 fits, and makes each of them better.
+- **Soft lighting on skin is not missing:** with the light off, the original's skin is as
+  drawn here (mean error 10 of 255); with soft lighting it would be 16 to 22.
+- TODO(unverified): what the original's texture holds (the frame's brightness is what fits);
+  the ceiling, about the strongest seen; whether the second half turns with the camera; the
+  first person's arms, which get it here.
+
+"Character Light" in the journal's display settings and `--no-character-light` turn it off.
+
 ## Light in the air
 
 What the original calls volumetric lighting (`crates/render/src/air_light.rs`):

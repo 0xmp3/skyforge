@@ -4,6 +4,7 @@
 
 mod ambient_gpu;
 mod billboards_real;
+mod character_light_gpu;
 mod effects_real;
 mod frame_copy;
 mod headless;

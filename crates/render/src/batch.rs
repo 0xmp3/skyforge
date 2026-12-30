@@ -80,13 +80,17 @@ pub struct DrawItem {
     /// The instance's external emittance colour (gamma encoded, as
     /// stored), if it has one.
     pub emittance: Option<[f32; 3]>,
+    /// Worn by a creature, or its weapon: the character light falls on it
+    /// ([`crate::character_light`]). Skinned items always have it.
+    pub creature: bool,
     /// Water shapes: the renderer's slot of the instance's water style
     /// (see [`Instance::water`]); `None` for the mesh water style.
     pub water: Option<u32>,
 }
 
 /// Per-instance vertex data: the model matrix, column-major, and the
-/// external emittance colour (alpha 1 when set, else all zero).
+/// external emittance colour (alpha 1 when set, else 0; 2 more for what a
+/// creature wears, [`DrawItem::creature`]).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct InstanceRaw {
@@ -531,7 +535,11 @@ fn push_runs<'a>(
         let i = out.len() as u32;
         out.push(InstanceRaw {
             model: d.transform.to_cols_array_2d(),
-            emittance: d.emittance.map_or([0.0; 4], |[r, g, b]| [r, g, b, 1.0]),
+            emittance: {
+                let [r, g, b] = d.emittance.unwrap_or_default();
+                let set = f32::from(u8::from(d.emittance.is_some()));
+                [r, g, b, set + if d.creature { 2.0 } else { 0.0 }]
+            },
         });
         match batches.last_mut() {
             Some(b) if b.mesh == d.mesh && b.material == d.material && b.water == d.water => {
@@ -562,6 +570,7 @@ mod tests {
             center: Vec3::new(x, 0.0, 0.0),
             no_sort: false,
             emittance: None,
+            creature: false,
             water: None,
         }
     }
@@ -634,6 +643,10 @@ mod tests {
         let e: Vec<[f32; 4]> = p.instances.iter().map(|i| i.emittance).collect();
         assert!(e.contains(&[0.9, 0.7, 0.2, 1.0]));
         assert!(e.contains(&[0.0; 4]), "none: all zero");
+        let mut worn = item(1, 0, 0.0, false);
+        worn.creature = true;
+        let p = plan_frame(&[worn], Vec3::ZERO);
+        assert_eq!(p.instances[0].emittance, [0.0, 0.0, 0.0, 2.0]);
     }
 
     #[test]

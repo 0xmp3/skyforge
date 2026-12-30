@@ -1041,6 +1041,7 @@ impl Scene {
                         center: transform.transform_point3(s.local_center),
                         no_sort: s.no_sort,
                         emittance: None,
+                        creature: false,
                         water: None,
                     });
                 }

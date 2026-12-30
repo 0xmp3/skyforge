@@ -265,16 +265,20 @@ impl ShadowPass {
     }
 
     /// A frame group over `frame`: with the maps, or (`lit` false) without
-    /// shadows.
+    /// shadows. `eye` is the brightness the character light goes by.
     pub(super) fn frame_group(
         &self,
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         frame: &wgpu::Buffer,
+        eye: &wgpu::TextureView,
         lit: bool,
     ) -> wgpu::BindGroup {
         let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
-        let mut entries = vec![entry(0, frame.as_entire_binding())];
+        let mut entries = vec![
+            entry(0, frame.as_entire_binding()),
+            entry(4, wgpu::BindingResource::TextureView(eye)),
+        ];
         if self.supported {
             let lookup = if lit { &self.uniform } else { &self.off };
             entries.extend([

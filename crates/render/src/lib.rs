@@ -8,6 +8,7 @@ pub mod batch;
 pub mod body;
 pub mod cache;
 pub mod camera;
+pub mod character_light;
 pub mod decal;
 pub mod effect;
 pub mod effect_model;

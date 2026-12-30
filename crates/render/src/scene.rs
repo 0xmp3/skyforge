@@ -1707,6 +1707,8 @@ impl Scene {
                             center,
                             no_sort: s.no_sort,
                             emittance: None,
+                            // Not what an idle has it hold.
+                            creature: part_index < recipe.parts.len(),
                             water: None,
                         };
                         l.place(&mut item, *xf);
@@ -2930,6 +2932,7 @@ impl Scene {
                     center: xf.transform_point3(s.center),
                     no_sort: s.no_sort,
                     emittance,
+                    creature: false,
                     water,
                 });
             }
@@ -3118,6 +3121,7 @@ mod tests {
             center: Vec3::ZERO,
             no_sort: false,
             emittance: None,
+            creature: false,
             water: None,
         };
         l.place(

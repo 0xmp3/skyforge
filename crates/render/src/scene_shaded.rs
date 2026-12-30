@@ -372,6 +372,7 @@ fn membrane_draws(
                 center: t.transform_point3(s.local_center),
                 no_sort: false,
                 emittance: None,
+                creature: false,
                 water: None,
             }
         })

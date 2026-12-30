@@ -169,6 +169,7 @@ fn maps(
             center: at,
             no_sort: false,
             emittance: None,
+            creature: false,
             water: None,
         });
         plan.add_shadow_map(cascade, item.as_slice(), &[]);
@@ -849,6 +850,7 @@ fn room(way: Vec3, casts: bool, beside: f32, card_there: bool) -> [Vec<u8>; 4] {
                 center: at,
                 no_sort: false,
                 emittance: None,
+                creature: false,
                 water: None,
             });
             plan.add_shadow_map(side, &items, &[]);
