@@ -161,6 +161,10 @@ struct Args {
     /// Do not draw the light in the air (as `bVolumetricLightingEnable=0`).
     #[arg(long)]
     no_air_light: bool,
+    /// Open the window beyond the screen's edge and without the focus, for
+    /// smoke runs and screenshots while the computer is in use.
+    #[arg(long)]
+    background: bool,
     /// Do not darken corners (ambient occlusion; as `bSAOEnable=0`).
     #[arg(long)]
     no_occlusion: bool,
@@ -956,20 +960,33 @@ struct App {
     console_accent: Option<char>,
     /// A `--max-frames` or `--screenshot-at` run: never takes the pointer.
     scripted_run: bool,
+    /// `--background`.
+    background: bool,
     /// `--console-socket`.
     socket: Option<ConsoleSocket>,
     error: Option<anyhow::Error>,
 }
 
+/// A window nobody sees: far off the screen, never focused. A hidden one would
+/// get no redraws. TODO(unverified): Wayland places windows itself.
+fn in_the_background(look: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    let look = look
+        .with_position(winit::dpi::PhysicalPosition::new(-20000, -20000))
+        .with_active(false);
+    #[cfg(windows)]
+    let look = winit::platform::windows::WindowAttributesExtWindows::with_skip_taskbar(look, true);
+    look
+}
+
 impl App {
     fn init(&mut self, el: &ActiveEventLoop) -> Result<()> {
-        let window = Arc::new(
-            el.create_window(
-                Window::default_attributes()
-                    .with_title("skyforge-viewer")
-                    .with_inner_size(winit::dpi::LogicalSize::new(1280, 720)),
-            )?,
-        );
+        let mut look = Window::default_attributes()
+            .with_title("skyforge-viewer")
+            .with_inner_size(winit::dpi::LogicalSize::new(1280, 720));
+        if self.background {
+            look = in_the_background(look);
+        }
+        let window = Arc::new(el.create_window(look)?);
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle_from_env(
                 Box::new(el.owned_display_handle()),
@@ -2316,6 +2333,7 @@ fn main() -> Result<()> {
         just_focused: false,
         console_accent: None,
         scripted_run,
+        background: args.background,
         scripted: ScriptedInput::new(script),
         window_frames: 0,
         max_frames: args.max_frames,
