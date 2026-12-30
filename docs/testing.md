@@ -146,6 +146,8 @@ skyforge-viewer --data "$SKYRIM_DATA" --cell WhiterunBanneredMare --max-frames 6
 skyforge-viewer --data "$SKYRIM_DATA" --worldspace Tamriel --at 4 -3 --max-frames 600
 ```
 
+`--background` keeps the run silent and, on Windows, off the screen and without the focus.
+
 Pull requests that could change frame cost report these numbers.
 
 ## Console
