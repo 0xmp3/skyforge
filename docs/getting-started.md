@@ -225,6 +225,7 @@ sneaks. See [Perks, stealth and crime](perks-and-crime.md). E on a body takes ba
 | Flag | Meaning |
 |---|---|
 | `--max-frames <N>` | Exit after N presented frames |
+| `--background` | No sound device and, on Windows, the window beyond the screen's edge, without the focus or a button on the taskbar: the run stays out of the way of whoever uses the computer. Needs `--max-frames` or `--console-socket` to end it |
 | `--papyrus-log <FILE>` | Write every Papyrus log entry to a file |
 | `--quicksave-at <N>` | Press F5 at frame N |
 | `--quickload-at <N>` | Press F9 at frame N |

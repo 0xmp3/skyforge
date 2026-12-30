@@ -161,6 +161,12 @@ struct Args {
     /// Do not draw the light in the air (as `bVolumetricLightingEnable=0`).
     #[arg(long)]
     no_air_light: bool,
+    /// Without a sound device and, on Windows, with the window beyond the
+    /// screen's edge, without the focus and a button on the taskbar: for
+    /// smoke runs and screenshots while the computer is in use. Needs
+    /// `--max-frames` or `--console-socket`, for nobody can close it.
+    #[arg(long)]
+    background: bool,
     /// Do not darken corners (ambient occlusion; as `bSAOEnable=0`).
     #[arg(long)]
     no_occlusion: bool,
@@ -956,20 +962,50 @@ struct App {
     console_accent: Option<char>,
     /// A `--max-frames` or `--screenshot-at` run: never takes the pointer.
     scripted_run: bool,
+    /// `--background`.
+    background: bool,
     /// `--console-socket`.
     socket: Option<ConsoleSocket>,
     error: Option<anyhow::Error>,
 }
 
+impl Args {
+    /// A window nobody can close, in a run that does not end by itself.
+    fn runs_unseen_forever(&self) -> bool {
+        self.background && self.max_frames.is_none() && self.console_socket.is_none()
+    }
+}
+
+/// A window nobody sees on Windows: far off the screen, never focused, and to be
+/// shown once it is there. One that stays hidden would get no redraws. X11's
+/// window managers may do as they like with it, Wayland and macOS know
+/// neither the place nor the missing focus.
+fn in_the_background(look: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
+    let look = look
+        .with_position(winit::dpi::PhysicalPosition::new(-20000, -20000))
+        .with_active(false)
+        .with_visible(false);
+    #[cfg(windows)]
+    let look = winit::platform::windows::WindowAttributesExtWindows::with_skip_taskbar(look, true);
+    look
+}
+
 impl App {
     fn init(&mut self, el: &ActiveEventLoop) -> Result<()> {
-        let window = Arc::new(
-            el.create_window(
-                Window::default_attributes()
-                    .with_title("skyforge-viewer")
-                    .with_inner_size(winit::dpi::LogicalSize::new(1280, 720)),
-            )?,
-        );
+        let mut look = Window::default_attributes()
+            .with_title("skyforge-viewer")
+            .with_inner_size(winit::dpi::LogicalSize::new(1280, 720));
+        if self.background {
+            look = in_the_background(look);
+        }
+        let window = Arc::new(el.create_window(look)?);
+        if self.background {
+            // Only now that it has its place, and off the taskbar again: a
+            // window comes onto it by being shown.
+            window.set_visible(true);
+            #[cfg(windows)]
+            winit::platform::windows::WindowExtWindows::set_skip_taskbar(&*window, true);
+        }
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_with_display_handle_from_env(
                 Box::new(el.owned_display_handle()),
@@ -1957,7 +1993,7 @@ fn session_config(
     let stream_config = stream_config(args);
     let water_options = water_options(args);
     let log = GameLog::new(args.papyrus_log.as_deref()).context("opening --papyrus-log")?;
-    let backend = if args.no_audio || !cfg!(feature = "audio-device") {
+    let backend = if args.no_audio || args.background || !cfg!(feature = "audio-device") {
         Backend::Null
     } else {
         Backend::Device
@@ -2081,6 +2117,9 @@ fn water_options(args: &Args) -> WaterOptions {
 
 fn main() -> Result<()> {
     let mut args = Args::parse();
+    if args.runs_unseen_forever() {
+        anyhow::bail!("--background needs --max-frames or --console-socket to end it");
+    }
     // The opening's own script says where it begins.
     if args.new_game {
         args.worldspace = Some("Tamriel".to_owned());
@@ -2316,6 +2355,7 @@ fn main() -> Result<()> {
         just_focused: false,
         console_accent: None,
         scripted_run,
+        background: args.background,
         scripted: ScriptedInput::new(script),
         window_frames: 0,
         max_frames: args.max_frames,
@@ -2443,7 +2483,29 @@ fn plain_text(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::plain_text;
+    use super::{Args, plain_text};
+    use clap::Parser;
+
+    #[test]
+    fn a_run_in_the_background_has_to_end() {
+        let forever = |more: &[&str]| {
+            let args = ["skyforge-viewer", "--data", "x"].iter().chain(more);
+            Args::try_parse_from(args)
+                .expect("args")
+                .runs_unseen_forever()
+        };
+        assert!(forever(&["--background"]));
+        assert!(forever(&[
+            "--background",
+            "--screenshot-at",
+            "3",
+            "--screenshot",
+            "a.png"
+        ]));
+        assert!(!forever(&["--background", "--max-frames", "9"]));
+        assert!(!forever(&["--background", "--console-socket"]));
+        assert!(!forever(&[]));
+    }
 
     #[test]
     fn markup_is_dropped_from_a_title() {
