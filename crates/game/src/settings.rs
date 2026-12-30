@@ -34,6 +34,9 @@ pub const INVERT_Y: &str = "invert_y";
 pub const SENSITIVITY: &str = "look_sensitivity";
 pub const SAVE_ON_TRAVEL: &str = "save_on_travel";
 pub const BRIGHTNESS: &str = "brightness";
+/// The light on creatures ([`sky_render::character_light`]); the original has
+/// no ini key for it.
+pub const CHARACTER_LIGHT: &str = "character_light";
 pub const HUD_OPACITY: &str = "hud_opacity";
 pub const CROSSHAIR: &str = "crosshair";
 pub const DIALOGUE_SUBTITLES: &str = "dialogue_subtitles";
@@ -43,7 +46,7 @@ pub const MASTER_VOLUME: &str = "volume.master";
 pub const VOLUME_PREFIX: &str = "volume.";
 
 /// Key, ini section, ini key, default, lowest, highest.
-const OPTIONS: [(&str, &str, &str, f32, f32, f32); 10] = [
+const OPTIONS: [(&str, &str, &str, f32, f32, f32); 11] = [
     (DIFFICULTY, "GamePlay", "iDifficulty", 2.0, 0.0, 5.0),
     (INVERT_Y, "Controls", "bInvertYValues", 0.0, 0.0, 1.0),
     (
@@ -56,6 +59,7 @@ const OPTIONS: [(&str, &str, &str, f32, f32, f32); 10] = [
     ),
     (SAVE_ON_TRAVEL, "MAIN", "bSaveOnTravel", 1.0, 0.0, 1.0),
     (BRIGHTNESS, "", "", 0.5, 0.0, 1.0),
+    (CHARACTER_LIGHT, "", "", 1.0, 0.0, 1.0),
     (HUD_OPACITY, "MAIN", "fHUDOpacity", 1.0, 0.0, 1.0),
     (CROSSHAIR, "MAIN", "bCrosshairEnabled", 1.0, 0.0, 1.0),
     // The port's subtitles are on unless something turns them off.

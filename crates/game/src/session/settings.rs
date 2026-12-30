@@ -42,7 +42,7 @@ const DIFFICULTIES: [&str; 6] = [
 ];
 
 /// Category (gameplay, display), id, key, the movie's name.
-const ROWS: [(u8, u16, &str, &str); 9] = [
+const ROWS: [(u8, u16, &str, &str); 10] = [
     (0, 1, INVERT_Y, "$Invert Y"),
     (0, 2, SENSITIVITY, "$Look Sensitivity"),
     (0, 3, DIFFICULTY, "$Difficulty"),
@@ -52,6 +52,8 @@ const ROWS: [(u8, u16, &str, &str); 9] = [
     (1, 7, CROSSHAIR, "$Crosshair"),
     (1, 8, DIALOGUE_SUBTITLES, "$Dialogue Subtitles"),
     (1, 9, GENERAL_SUBTITLES, "$General Subtitles"),
+    // The port's own: no list of the original's has it.
+    (1, 10, CHARACTER_LIGHT, "Character Light"),
 ];
 
 /// A sound category of the settings.

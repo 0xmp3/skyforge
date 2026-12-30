@@ -133,6 +133,43 @@ fn two_copies_keep_each_others_changes() {
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
+/// The renderer is told of the character light with every frame, so a change in
+/// the journal shows at once.
+#[test]
+fn the_character_light_follows_its_setting() {
+    #[derive(Default)]
+    struct Told(Option<bool>);
+    impl sky_game::sink::RenderSink for Told {
+        fn set_character_light(&mut self, on: bool) {
+            self.0 = Some(on);
+        }
+    }
+    for on in [true, false] {
+        let mut r = crate::common::boot_from(0, |c| {
+            if !on {
+                assert!(c.settings.set(CHARACTER_LIGHT, 0.0));
+            }
+        });
+        let mut told = Told::default();
+        (r.session).step(1.0 / 60.0, &Input::default(), &mut r.scene, &mut told);
+        assert_eq!(told.0, Some(on));
+    }
+}
+
+/// The way round: on is on in the renderer the game draws with.
+#[test]
+#[ignore = "needs a GPU"]
+fn the_renderer_does_as_the_character_lights_setting_says() {
+    let gpu = pollster::block_on(sky_render::Gpu::headless()).expect("gpu");
+    let format = sky_render::Offscreen::FORMAT;
+    let mut r = sky_render::Renderer::new(&gpu, format, sky_render::ShadingSpace::Gamma);
+    for on in [false, true] {
+        let sink: &mut dyn sky_game::sink::RenderSink = &mut r;
+        sink.set_character_light(on);
+        assert_eq!(r.character_light(), on);
+    }
+}
+
 /// The whole way on the game's movie and data: the pause key, the settings,
 /// a change that works at once and is in the file after the list is left.
 #[test]
@@ -187,8 +224,13 @@ fn a_change_in_the_journal_works_at_once_and_is_kept() {
     }
     assert!(r.session.settings().on(INVERT_Y));
     assert!(!path.exists(), "not on each step");
+    // Display: the port's own row, the last.
+    for key in [Tab, Down, Enter, Down, Down, Down, Down, Down, Enter] {
+        tap(&mut r, key);
+    }
+    assert!(!r.session.settings().on(CHARACTER_LIGHT));
     // Audio, the last category: the master's slider, one step down.
-    for key in [Tab, Down, Down, Enter, Left] {
+    for key in [Tab, Down, Enter, Left] {
         tap(&mut r, key);
     }
     assert!((music(&r) - 0.475).abs() < 1e-3, "{}", music(&r));
@@ -196,5 +238,8 @@ fn a_change_in_the_journal_works_at_once_and_is_kept() {
     tap(&mut r, KeyCode::KeyJ);
     assert!(!r.session.journal_open());
     let text = std::fs::read_to_string(&path).expect("written");
-    assert_eq!(text, "invert_y = 1\nvolume.master = 0.95\n");
+    assert_eq!(
+        text,
+        "character_light = 0\ninvert_y = 1\nvolume.master = 0.95\n"
+    );
 }

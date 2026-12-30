@@ -117,6 +117,7 @@ impl Scene {
                 center: place.transform_point3(shape.center),
                 no_sort: shape.no_sort,
                 emittance: None,
+                creature: false,
                 water: None,
             })
             .collect()

@@ -169,6 +169,7 @@ fn maps(
             center: at,
             no_sort: false,
             emittance: None,
+            creature: false,
             water: None,
         });
         plan.add_shadow_map(cascade, item.as_slice(), &[]);
@@ -359,6 +360,7 @@ fn an_actors_shape_casts_where_its_bones_are() {
             palette: 0,
             morph: 0.0,
             tint: ActorTint::default(),
+            creature: true,
             ranges: std::iter::once(0..6).collect(),
             blended: false,
             center: Vec3::ZERO,
@@ -849,6 +851,7 @@ fn room(way: Vec3, casts: bool, beside: f32, card_there: bool) -> [Vec<u8>; 4] {
                 center: at,
                 no_sort: false,
                 emittance: None,
+                creature: false,
                 water: None,
             });
             plan.add_shadow_map(side, &items, &[]);

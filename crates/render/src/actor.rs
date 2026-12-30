@@ -432,6 +432,10 @@ pub struct ActorRecipe {
     /// ([`crate::Renderer::set_view_model_fov`]), so it never goes into a
     /// wall. One actor at a time is the view model.
     pub view_model: bool,
+    /// No creature, only drawn as one because it moves on bones (a book
+    /// being read): without the light creatures have
+    /// ([`crate::character_light`]).
+    pub thing: bool,
     /// A corpse placed dead with a ragdoll pose (`XRGD`): each body's
     /// offset (game units) and turn from its parent body, the first from
     /// the placement. The physics starts the ragdoll from it.
@@ -508,6 +512,7 @@ impl ActorRecipe {
             hair_color: self.hair_color,
             dead: self.dead,
             view_model: self.view_model,
+            thing: self.thing,
             decapitated: self.decapitated,
             beheaded: if self.decapitated {
                 Vec::new()
@@ -569,6 +574,7 @@ mod tests {
             decapitated: false,
             beheaded: Vec::new(),
             view_model: true,
+            thing: true,
             placed_pose: None,
         };
         let n = r.normalized();
@@ -576,7 +582,7 @@ mod tests {
         assert_eq!(a.project, "meshes/actors/character/defaultmale.hkx");
         assert_eq!(n.skeleton, "meshes/actors/skeleton.nif");
         assert_eq!(n.face_tris, ["meshes/actors/head.tri"]);
-        assert!(n.view_model, "kept");
+        assert!(n.view_model && n.thing, "kept");
         assert_eq!(n.parts[0].model, "meshes/a_1.nif");
         assert_eq!(n.parts[0].hidden_slots, 4);
         assert_eq!(
@@ -623,6 +629,7 @@ mod tests {
             decapitated: false,
             beheaded: Vec::new(),
             view_model: false,
+            thing: false,
             placed_pose: None,
         }
     }

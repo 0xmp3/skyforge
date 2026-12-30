@@ -257,7 +257,8 @@ pub struct PointLightRaw {
 pub struct FrameUniform {
     pub view_proj: [[f32; 4]; 4],
     pub eye: [f32; 4],
-    /// Unit vector *toward* the sun.
+    /// Unit vector *toward* the sun; w: 1 when creatures get the character
+    /// light ([`crate::character_light`]).
     pub to_sun: [f32; 4],
     /// rgb: the sun's colour times its scale; w: that scale.
     pub sun_color: [f32; 4],

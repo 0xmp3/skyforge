@@ -642,6 +642,7 @@ impl Reading {
             animation: Some(sky_render::ActorAnimation {
                 project: self.project().to_owned(),
             }),
+            thing: true,
             ..Default::default()
         }
     }
@@ -768,6 +769,7 @@ mod tests {
     #[test]
     fn each_page_shape_has_its_own_texture_but_the_extra_right_ones() {
         let r = reading(false).recipe();
+        assert!(r.thing, "the light of creatures is not for a book");
         let textures = &r.parts[0].shape_textures;
         let tex = |shape: &str| {
             textures.iter().find(|t| t.0 == shape).unwrap().1[0]

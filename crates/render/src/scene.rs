@@ -1623,6 +1623,8 @@ impl Scene {
                 })
                 .collect();
             for (part_index, part) in recipe.parts.iter().chain(&held).enumerate() {
+                // Not what an idle has it hold.
+                let creature = !recipe.thing && part_index < recipe.parts.len();
                 let shapes = match &part.variant {
                     Some(k) => self.variants.get(k).map(|v| &v.shapes),
                     None => self.resident.get(&part.model),
@@ -1707,6 +1709,7 @@ impl Scene {
                             center,
                             no_sort: s.no_sort,
                             emittance: None,
+                            creature,
                             water: None,
                         };
                         l.place(&mut item, *xf);
@@ -1759,6 +1762,7 @@ impl Scene {
                             palette,
                             morph,
                             tint,
+                            creature,
                             ranges,
                             blended: s.blended,
                             center,
@@ -2930,6 +2934,7 @@ impl Scene {
                     center: xf.transform_point3(s.center),
                     no_sort: s.no_sort,
                     emittance,
+                    creature: false,
                     water,
                 });
             }
@@ -3118,6 +3123,7 @@ mod tests {
             center: Vec3::ZERO,
             no_sort: false,
             emittance: None,
+            creature: false,
             water: None,
         };
         l.place(
@@ -3479,6 +3485,7 @@ mod tests {
                 palette: a.range.start as u32,
                 morph: 0.0,
                 tint: ActorTint::default(),
+                creature: true,
                 ranges: std::iter::once(0..3).collect(),
                 blended: false,
                 center: a.transform.w_axis.truncate(),

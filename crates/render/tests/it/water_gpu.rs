@@ -811,6 +811,7 @@ fn from_under_water_a_blended_skinned_shape_is_mirrored_once() {
                 morph: 0.0,
                 skin: 0,
                 hair: 0,
+                creature: 1,
             });
             plan.skinned.push(SkinnedBatch {
                 mesh,

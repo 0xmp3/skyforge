@@ -170,6 +170,10 @@ struct Args {
     /// Do not darken corners (ambient occlusion; as `bSAOEnable=0`).
     #[arg(long)]
     no_occlusion: bool,
+    /// Do not draw the light creatures have of their own (the journal's
+    /// setting, off).
+    #[arg(long)]
+    no_character_light: bool,
     /// Camera yaw and pitch in degrees at the start of `--worldspace` or
     /// `--cell` (yaw 0 looks east, 90 north), for screenshots.
     #[arg(long, num_args = 2, value_names = ["YAW", "PITCH"], allow_negative_numbers = true)]
@@ -970,6 +974,19 @@ struct App {
 }
 
 impl Args {
+    /// The settings the command line decides.
+    fn force(&self, settings: &mut Settings) {
+        if let Some(d) = self.difficulty {
+            settings.force(settings::DIFFICULTY, d.index() as f32);
+        }
+        if self.no_autosave {
+            settings.force(settings::SAVE_ON_TRAVEL, 0.0);
+        }
+        if self.no_character_light {
+            settings.force(settings::CHARACTER_LIGHT, 0.0);
+        }
+    }
+
     /// A window nobody can close, in a run that does not end by itself.
     fn runs_unseen_forever(&self) -> bool {
         self.background && self.max_frames.is_none() && self.console_socket.is_none()
@@ -2009,12 +2026,7 @@ fn session_config(
     });
     let mut settings = Settings::load(path, ini_text.as_deref());
     settings.view = view;
-    if let Some(d) = args.difficulty {
-        settings.force(settings::DIFFICULTY, d.index() as f32);
-    }
-    if args.no_autosave {
-        settings.force(settings::SAVE_ON_TRAVEL, 0.0);
-    }
+    args.force(&mut settings);
     controls.invert_y = settings.on(settings::INVERT_Y);
     controls.sensitivity = settings.get(settings::SENSITIVITY);
     let difficulty = Difficulty::ALL[settings.get(settings::DIFFICULTY).round() as usize];
@@ -2483,8 +2495,21 @@ fn plain_text(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, plain_text};
+    use super::{Args, Settings, plain_text, settings};
     use clap::Parser;
+
+    #[test]
+    fn the_command_line_decides_its_settings() {
+        let with = |more: &[&str]| {
+            let args = ["skyforge-viewer", "--data", "x"].iter().chain(more);
+            let mut s = Settings::load(None, None);
+            Args::try_parse_from(args).expect("args").force(&mut s);
+            [settings::CHARACTER_LIGHT, settings::SAVE_ON_TRAVEL].map(|k| s.on(k))
+        };
+        assert_eq!(with(&[]), [true, true]);
+        assert_eq!(with(&["--no-character-light"]), [false, true]);
+        assert_eq!(with(&["--no-autosave"]), [true, false]);
+    }
 
     #[test]
     fn a_run_in_the_background_has_to_end() {

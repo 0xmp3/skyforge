@@ -26,6 +26,9 @@ pub(super) struct GradePass {
     /// One pixel each: the frame's mean brightness as the eye has it by now,
     /// and the one to draw the next into.
     means: [wgpu::TextureView; 2],
+    /// What was drawn last of `means`, for the character light.
+    eye: wgpu::Texture,
+    pub(super) eye_view: wgpu::TextureView,
     /// Whether `means` holds the last frame's.
     adapted: bool,
 }
@@ -89,8 +92,25 @@ fn mean_pipeline(
 
 impl GradePass {
     /// The next frame that adapts starts anew: this one shows no such grade.
-    pub(super) fn forget_mean(&mut self) {
+    pub(super) fn forget_mean(&mut self, queue: &wgpu::Queue) {
+        if self.adapted {
+            self.unsee(queue);
+        }
         self.adapted = false;
+    }
+
+    /// The character light's brightness while no frame's is known.
+    fn unsee(&self, queue: &wgpu::Queue) {
+        queue.write_texture(
+            self.eye.as_image_copy(),
+            bytemuck::bytes_of(&crate::character_light::UNSEEN),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: None,
+            },
+            self.eye.size(),
+        );
     }
 
     /// Draws the mean the eye has after this frame: `uniform.eye[3]` of the
@@ -145,10 +165,15 @@ impl GradePass {
         pass(next, &self.mean_pipeline, &of_patches);
         // What was drawn is the last one from here on.
         self.means.swap(0, 1);
+        enc.copy_texture_to_texture(
+            self.means[0].texture().as_image_copy(),
+            self.eye.as_image_copy(),
+            self.eye.size(),
+        );
         self.adapted = true;
     }
 
-    pub(super) fn new(device: &wgpu::Device) -> GradePass {
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> GradePass {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("grade"),
             entries: &[
@@ -199,18 +224,23 @@ impl GradePass {
                 dimension: wgpu::TextureDimension::D2,
                 format: MEAN,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC
+                    | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
             texture.create_view(&wgpu::TextureViewDescriptor::default())
         };
-        GradePass {
+        let eye_view = brightness(1, 1);
+        let pass = GradePass {
             patch_pipeline: mean_pipeline(device, &patch_layout, &shader, "fs_patch"),
             mean_pipeline: mean_pipeline(device, &mean_layout, &shader, "fs_mean"),
             patch_layout,
             mean_layout,
             patches: brightness(PATCHES.0, PATCHES.1),
             means: [brightness(1, 1), brightness(1, 1)],
+            eye: eye_view.texture().clone(),
+            eye_view,
             adapted: false,
             layout,
             pipeline_layout,
@@ -218,7 +248,9 @@ impl GradePass {
             pipeline: None,
             uniform,
             frame: None,
-        }
+        };
+        pass.unsee(queue);
+        pass
     }
 
     /// The texture the frame is drawn into (`size`, `format`); made again
@@ -309,7 +341,7 @@ impl GradePass {
         if uniform.eye[1] > 0.5 {
             self.take_mean(device, enc, &frame);
         } else {
-            self.forget_mean();
+            self.forget_mean(queue);
         }
         let Some((pipeline, _)) = &self.pipeline else {
             return;

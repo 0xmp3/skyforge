@@ -80,13 +80,17 @@ pub struct DrawItem {
     /// The instance's external emittance colour (gamma encoded, as
     /// stored), if it has one.
     pub emittance: Option<[f32; 3]>,
+    /// Worn by a creature, or its weapon: the character light falls on it
+    /// ([`crate::character_light`]).
+    pub creature: bool,
     /// Water shapes: the renderer's slot of the instance's water style
     /// (see [`Instance::water`]); `None` for the mesh water style.
     pub water: Option<u32>,
 }
 
 /// Per-instance vertex data: the model matrix, column-major, and the
-/// external emittance colour (alpha 1 when set, else all zero).
+/// external emittance colour (alpha 1 when set, else 0; 2 more for what a
+/// creature wears, [`DrawItem::creature`]).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct InstanceRaw {
@@ -165,6 +169,8 @@ pub struct SkinnedItem {
     /// Weight morph factor (see [`crate::skin::morph_factor`]).
     pub morph: f32,
     pub tint: ActorTint,
+    /// Of a creature, as [`DrawItem::creature`].
+    pub creature: bool,
     /// Index ranges to draw (visible partitions).
     pub ranges: Vec<Range<u32>>,
     pub blended: bool,
@@ -173,7 +179,8 @@ pub struct SkinnedItem {
 }
 
 /// Per-instance data of a skinned draw: model matrix, palette base, morph
-/// factor and the packed skin tone and hair colour (80 bytes).
+/// factor, the packed skin tone and hair colour, and 1 for a creature (84
+/// bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct SkinnedInstanceRaw {
@@ -182,6 +189,7 @@ pub struct SkinnedInstanceRaw {
     pub morph: f32,
     pub skin: u32,
     pub hair: u32,
+    pub creature: u32,
 }
 
 impl SkinnedInstanceRaw {
@@ -192,7 +200,7 @@ impl SkinnedInstanceRaw {
         8 => Float32x4,
         12 => Uint32,
         13 => Float32,
-        14 => Uint32x2,
+        14 => Uint32x3,
     ];
 
     pub fn layout() -> wgpu::VertexBufferLayout<'static> {
@@ -488,6 +496,7 @@ impl FramePlan {
                 morph: d.morph,
                 skin: d.tint.skin,
                 hair: d.tint.hair,
+                creature: u32::from(d.creature),
             });
             out.push(SkinnedBatch {
                 mesh: d.mesh,
@@ -531,7 +540,11 @@ fn push_runs<'a>(
         let i = out.len() as u32;
         out.push(InstanceRaw {
             model: d.transform.to_cols_array_2d(),
-            emittance: d.emittance.map_or([0.0; 4], |[r, g, b]| [r, g, b, 1.0]),
+            emittance: {
+                let [r, g, b] = d.emittance.unwrap_or_default();
+                let set = f32::from(u8::from(d.emittance.is_some()));
+                [r, g, b, set + if d.creature { 2.0 } else { 0.0 }]
+            },
         });
         match batches.last_mut() {
             Some(b) if b.mesh == d.mesh && b.material == d.material && b.water == d.water => {
@@ -562,6 +575,7 @@ mod tests {
             center: Vec3::new(x, 0.0, 0.0),
             no_sort: false,
             emittance: None,
+            creature: false,
             water: None,
         }
     }
@@ -600,6 +614,7 @@ mod tests {
             palette: 0,
             morph: 0.0,
             tint: ActorTint::default(),
+            creature: true,
             ranges: std::iter::once(0..3).collect(),
             blended: false,
             center: Vec3::ZERO,
@@ -634,6 +649,10 @@ mod tests {
         let e: Vec<[f32; 4]> = p.instances.iter().map(|i| i.emittance).collect();
         assert!(e.contains(&[0.9, 0.7, 0.2, 1.0]));
         assert!(e.contains(&[0.0; 4]), "none: all zero");
+        let mut worn = item(1, 0, 0.0, false);
+        worn.creature = true;
+        let p = plan_frame(&[worn], Vec3::ZERO);
+        assert_eq!(p.instances[0].emittance, [0.0, 0.0, 0.0, 2.0]);
     }
 
     #[test]
@@ -678,6 +697,7 @@ mod tests {
             palette: mesh * 10,
             morph: 0.5,
             tint: ActorTint::new(Some([1.0, 0.5, 0.0]), None),
+            creature: true,
             ranges: std::iter::once(0..3).collect(),
             blended,
             center: Vec3::new(x, 0.0, 0.0),
@@ -701,7 +721,7 @@ mod tests {
         assert_eq!(order, [3, 1, 4, 2], "fully hidden shapes are dropped");
         let first = &p.skinned_instances[p.skinned[0].instance as usize];
         assert_eq!((first.palette, first.morph), (30, 0.5));
-        assert_eq!(size_of::<SkinnedInstanceRaw>(), 80);
+        assert_eq!(size_of::<SkinnedInstanceRaw>(), 84);
         assert_eq!(
             (first.skin.to_le_bytes(), first.hair),
             ([255, 128, 0, 255], 0),

@@ -235,6 +235,7 @@ pub fn actor_recipe(a: &Appearance) -> ActorRecipe {
         decapitated: false,
         beheaded: beheaded_parts(a),
         view_model: false,
+        thing: false,
         placed_pose: None,
     };
     // A head without a FaceGen export has its tint map painted.

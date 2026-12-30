@@ -895,6 +895,7 @@ written a moment after the list is left, or as the journal closes
 | Save on Wait, Rest, Pause | the port does not save then | no |
 | Show Floating Markers, Vibration, 360 Controller, Kinect, missing Creations check | nothing in the port | no |
 | Brightness | the colour grade's brightness, half to one and a half | yes |
+| Character Light (the port's own row, no ini key) | the [light creatures have of their own](rendering.md#the-character-light) | yes |
 | HUD Opacity (`fHUDOpacity`) | the HUD's `_alpha` | yes |
 | Crosshair (`bCrosshairEnabled`) | the HUD's `SetCrosshairEnabled` | yes |
 | Dialogue Subtitles, General Subtitles (`[Interface]`) | the conversation's line, the lines said in the world; on unless turned off | yes |

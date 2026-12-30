@@ -180,6 +180,7 @@ ini.
 | `--no-grass` | No grass on the landscape |
 | `--no-shadows` | No shadows of the sun and of lamps |
 | `--no-occlusion` | No darkening of corners (`bSAOEnable=0`) |
+| `--no-character-light` | No [light of their own](rendering.md#the-character-light) on creatures |
 | `--no-air-light` | No light in the air (`bVolumetricLightingEnable=0`) |
 | `--no-audio` | No sound device. Sound is still mixed, into nothing |
 | `--no-ui` | No HUD or menus. Notifications and message boxes are logged |

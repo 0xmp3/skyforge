@@ -375,6 +375,58 @@ fn a_worn_weapons_glow_plays_on_its_actor() {
     assert_eq!(scene.effect_count(), 0);
 }
 
+/// The character light is for a creature's weapon, not for the mug an idle puts
+/// in its hand (photographed in the original).
+#[test]
+#[ignore]
+fn a_weapon_gets_the_character_light_and_a_held_mug_does_not() {
+    let gpu = pollster::block_on(Gpu::headless()).expect("gpu");
+    let mut renderer = Renderer::new(&gpu, Offscreen::FORMAT, ShadingSpace::default());
+    let mut scene = Scene::new(vanilla_vfs(), 4);
+    let part = |model: &str, attach| sky_render::ActorPart {
+        model: model.into(),
+        attach,
+        ..Default::default()
+    };
+    let sword = sky_render::WeaponAttach::for_animation_type(1);
+    scene.add_instances(vec![Instance {
+        model: "actors/drinker".into(),
+        transform: Mat4::IDENTITY,
+        actor: Some(Arc::new(sky_render::ActorRecipe {
+            skeleton: "meshes/actors/character/character assets/skeleton.nif".into(),
+            parts: vec![
+                part("meshes/weapons/iron/longsword.nif", sword),
+                part(
+                    "meshes/actors/character/character assets/malebody_1.nif",
+                    None,
+                ),
+            ],
+            ..Default::default()
+        })),
+        emittance: None,
+        alternate: None,
+        water: None,
+        still: false,
+    }]);
+    let mut lit = |scene: &mut Scene| {
+        for _ in 0..40 {
+            scene.update(&mut renderer, 64);
+            scene.wait_idle(&mut renderer, Duration::from_millis(50));
+        }
+        let plan = scene.frame_plan(Vec3::ZERO);
+        let on = |i: &&sky_render::batch::InstanceRaw| i.emittance[3] > 1.5;
+        let lit = plan.instances.iter().filter(on).count();
+        (lit, plan.instances.len() - lit)
+    };
+    let (sword, none) = lit(&mut scene);
+    assert!(sword > 0 && none == 0, "{sword} {none}");
+    let mug = "meshes/animobjects/animobjecttankard.nif".to_owned();
+    scene.set_held_objects(&[("actors/drinker", vec![mug])]);
+    let (same, mug) = lit(&mut scene);
+    assert_eq!(same, sword);
+    assert!(mug > 0, "no mug drawn");
+}
+
 /// An actor whose gear changes while its face moves (a follower traded
 /// with in conversation) has its head's shapes forked anew: the old forks
 /// are numbered by the parts of the old recipe (issue #602).

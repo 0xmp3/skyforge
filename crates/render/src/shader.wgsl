@@ -17,6 +17,7 @@ struct PointLight {
 struct Frame {
     view_proj: mat4x4<f32>,
     eye: vec4<f32>,
+    // w: 1 when creatures get the character light.
     to_sun: vec4<f32>,
     // rgb: scaled by the weather's sunlight scale, w: that scale.
     sun_color: vec4<f32>,
@@ -80,6 +81,30 @@ const MODULATE: u32 = 268435456u;
 const COVER: u32 = 536870912u;
 
 @group(0) @binding(0) var<uniform> frame: Frame;
+// One pixel: the mean brightness of the frame as the eye has it (`grade.wgsl`).
+@group(0) @binding(4) var t_eye: texture_2d<f32>;
+
+// The character light (`character_light.rs`).
+const CREATURE_PER_BRIGHTNESS: f32 = 1.2;
+const CREATURE_MOST: f32 = 0.6;
+const CREATURE_BELOW: f32 = 0.35;
+const CREATURE_FROM_BELOW: vec3<f32> = vec3<f32>(0.0, 0.1644, -0.9864);
+
+// How strong the character light is now, in the shading space.
+fn creature_strength() -> f32 {
+    if frame.to_sun.w < 0.5 {
+        return 0.0;
+    }
+    let seen = textureLoad(t_eye, vec2<i32>(0), 0).r;
+    return from_gamma(vec3<f32>(min(seen * CREATURE_PER_BRIGHTNESS, CREATURE_MOST))).x;
+}
+
+// The share of it on a surface with normal `n`: one half from the eye, one
+// from below.
+fn creature_share(n: vec3<f32>, view: vec3<f32>) -> f32 {
+    return clamp(dot(n, view), 0.0, 1.0)
+        + CREATURE_BELOW * clamp(dot(n, CREATURE_FROM_BELOW), 0.0, 1.0);
+}
 
 // The sun's shadow maps (shadow.rs); taken as a whole by the passes with
 // their own shaders and left out where there are none (`shadow_source`).
@@ -252,7 +277,8 @@ struct VsIn {
     @location(6) m1: vec4<f32>,
     @location(7) m2: vec4<f32>,
     @location(8) m3: vec4<f32>,
-    // External emittance colour (gamma encoded), alpha 1 when set.
+    // External emittance colour (gamma encoded), alpha 1 when set; 2 more
+    // for what a creature wears and its weapons.
     @location(9) emittance: vec4<f32>,
 };
 
@@ -276,6 +302,8 @@ struct VsOut {
     // Blood only: the place in the decal's box, and how far the surface
     // faces the way the decal does.
     @location(11) blood: vec4<f32>,
+    // How strong the character light is on the instance.
+    @location(12) @interpolate(flat) creature: f32,
 };
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -350,6 +378,7 @@ fn shade_vertex(model: mat4x4<f32>, position: vec3<f32>, normal: vec3<f32>, tang
     o.hair = tint_color(hair);
     o.emittance = vec4<f32>(0.0);
     o.blood = vec4<f32>(0.0);
+    o.creature = 0.0;
     return o;
 }
 
@@ -357,7 +386,11 @@ fn shade_vertex(model: mat4x4<f32>, position: vec3<f32>, normal: vec3<f32>, tang
 fn vs_main(v: VsIn) -> VsOut {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
     var o = shade_vertex(model, v.position, v.normal, v.tangent, v.uv, v.color, 0u, 0u);
-    o.emittance = vec4<f32>(from_gamma(v.emittance.rgb), v.emittance.a);
+    let worn = v.emittance.a > 1.5;
+    o.emittance = vec4<f32>(from_gamma(v.emittance.rgb), v.emittance.a - select(0.0, 2.0, worn));
+    if worn {
+        o.creature = creature_strength();
+    }
     return o;
 }
 
@@ -380,8 +413,8 @@ struct VsSkinnedIn {
     @location(11) morph: vec3<f32>,
     @location(12) palette: u32,
     @location(13) morph_factor: f32,
-    // Packed skin tone and hair colour.
-    @location(14) tints: vec2<u32>,
+    // Packed skin tone and hair colour, and 1 for a creature.
+    @location(14) tints: vec3<u32>,
     // Normal and tangent offsets toward the weight sibling, halved, as
     // snorm16 pairs: (n.x, n.y), (n.z, t.x), (t.y, t.z).
     @location(15) morph_dirs: vec3<u32>,
@@ -421,7 +454,11 @@ fn vs_skinned(v: VsSkinnedIn) -> VsOut {
         normal = select(v.normal, normalize(n), dot(n, n) > 1e-8);
         tangent = vec4<f32>(select(v.tangent.xyz, normalize(t), dot(t, t) > 1e-8), v.tangent.w);
     }
-    return shade_vertex(model, position, normal, tangent, v.uv, v.color, v.tints.x, v.tints.y);
+    var o = shade_vertex(model, position, normal, tangent, v.uv, v.color, v.tints.x, v.tints.y);
+    if v.tints.z == 1u {
+        o.creature = creature_strength();
+    }
+    return o;
 }
 
 // What the sun sees of a shape, drawn into a shadow map (`frame.view_proj`
@@ -517,6 +554,8 @@ fn vs_blood(v: VsBloodIn) -> VsOut {
     let uv = vec2<f32>(local.x + 0.5, 0.5 - local.y);
     var o = shade_vertex(model, position, v.normal, vec4<f32>(t, w), uv, vec4<f32>(1.0), 0u, 0u);
     o.blood = vec4<f32>(local, dot(n, normalize(v.p2.xyz)));
+    // It lies on a creature.
+    o.creature = creature_strength();
     return o;
 }
 
@@ -893,7 +932,7 @@ fn shade_fragment(in: VsOut, front: bool) -> vec4<f32> {
     let gloss = max(mat.params.x, 1.0);
     let spec_on = has(SPECULAR);
 
-    var light = ambient_light(n);
+    var light = ambient_light(n) + creature_share(n, view) * in.creature;
     var spec = vec3<f32>(0.0);
 
     let l_sun = frame.to_sun.xyz;
