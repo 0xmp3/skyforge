@@ -135,6 +135,79 @@ impl Swing {
             Swing::Dual => &[HAND_RIGHT, HAND_LEFT],
         }
     }
+
+    /// The hands of the swing's blows, in order: the dual power attack is
+    /// three, two by the left hand and one by the right (UESP
+    /// "Skyrim:Combat"; "Skyrim:Weapons" counts their damage so). Its
+    /// clips raise `weaponLeftSwing`, `weaponSwing`, `weaponSwing`, a
+    /// `HitFrame` after each. TODO(unverified): that the third is the
+    /// left's, as the count needs, whatever its sound says.
+    pub(super) fn blows(self, power: bool) -> &'static [usize] {
+        use sky_runtime::magic::{HAND_LEFT, HAND_RIGHT};
+        match self {
+            Swing::Dual if power => &[HAND_LEFT, HAND_RIGHT, HAND_LEFT],
+            _ => self.hands(),
+        }
+    }
+
+    /// Whose speed the swing is: 0 the right weapon's, 1 the left's. A
+    /// dual attack is the left's (UESP "Skyrim:Combat").
+    pub(super) fn speed_of(self) -> usize {
+        usize::from(self != Swing::Right)
+    }
+}
+
+/// The blows of a swing as its graph raises `HitFrame`: the dual power
+/// attack's land one at a time, any other swing's all at once.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Blows {
+    landed: u8,
+    /// The last look saw a `HitFrame`: a graph not updated since still
+    /// shows it.
+    raised: bool,
+}
+
+impl Blows {
+    /// The hands that strike now, `frame` being a `HitFrame` raised and
+    /// `due` the swing's first hit (by it, or by time).
+    pub(super) fn step(
+        &mut self,
+        swing: Swing,
+        power: bool,
+        frame: bool,
+        due: bool,
+    ) -> Option<&'static [usize]> {
+        let seen = std::mem::replace(&mut self.raised, frame);
+        let new = frame && !seen;
+        let all = swing.blows(power);
+        let many = swing == Swing::Dual && power;
+        let next = usize::from(self.landed);
+        let now = if next == 0 {
+            due
+        } else {
+            many && new && next < all.len()
+        };
+        if !now {
+            return None;
+        }
+        self.landed += 1;
+        Some(if many { &all[next..=next] } else { all })
+    }
+
+    /// The hands whose blows have not landed, all of them now.
+    pub(super) fn rest(&mut self, swing: Swing, power: bool) -> &'static [usize] {
+        let all = swing.blows(power);
+        let many = swing == Swing::Dual && power;
+        let done = if many {
+            usize::from(self.landed).min(all.len())
+        } else if self.landed > 0 {
+            all.len()
+        } else {
+            0
+        };
+        self.landed = all.len() as u8;
+        &all[done..]
+    }
 }
 
 /// What the race's attack data says of an attack.
@@ -210,6 +283,16 @@ impl Cover {
         cover
     }
 
+    /// The cover for a swing that can pay for a power attack or not
+    /// (`affords`, a point of stamina): without, one with normal attacks
+    /// swings no power attack, not even at what only that covers.
+    pub fn affording(mut self, affords: bool) -> Cover {
+        if !affords && self.has[0] {
+            (self.has[1], self.covers[1]) = (false, false);
+        }
+        self
+    }
+
     /// Whether it has no attack at all.
     pub fn none(self) -> bool {
         !self.has[0] && !self.has[1]
@@ -234,6 +317,29 @@ impl Cover {
             power
         }
     }
+}
+
+/// The worn weight that slows the most, and by how much of the speed.
+const WEIGHT_MAX: f32 = 115.0;
+const WEIGHT_SLOW: f32 = 0.15;
+
+/// The share of its movement type's speed one moves at with the
+/// `SpeedMult` actor value `speed_mult` (percent) and `weight` of weapons
+/// and gear equipped: 3/23 % slower a unit, 15 % at 115 and above (UESP
+/// "Skyrim:Transport", which speaks of the player). TODO(unverified):
+/// that the two multiply.
+pub fn move_mult(speed_mult: f32, weight: f32) -> f32 {
+    let speed = if speed_mult.is_finite() {
+        (speed_mult / 100.0).max(0.0)
+    } else {
+        1.0
+    };
+    let weight = if weight.is_nan() {
+        0.0
+    } else {
+        weight.clamp(0.0, WEIGHT_MAX)
+    };
+    speed * (1.0 - WEIGHT_SLOW * weight / WEIGHT_MAX)
 }
 
 /// How much of an attack's `push` (the root motion of one update) is
@@ -320,6 +426,27 @@ pub fn speed_mult(value: f32) -> f32 {
 mod tests {
     use super::*;
     use sky_loadorder::GlobalFormId;
+
+    #[test]
+    fn the_dual_power_attacks_blows_come_one_a_hit_frame() {
+        let mut b = Blows::default();
+        let dual = |b: &mut Blows, frame, due| b.step(Swing::Dual, true, frame, due);
+        assert_eq!(dual(&mut b, false, false), None);
+        assert_eq!(dual(&mut b, true, true), Some(&[0][..]));
+        // The same frame still shown by a graph not updated since.
+        assert_eq!(dual(&mut b, true, false), None);
+        assert_eq!(dual(&mut b, false, false), None);
+        assert_eq!(dual(&mut b, true, false), Some(&[1][..]));
+        // Cut short, the third is what is left.
+        assert_eq!(b.rest(Swing::Dual, true), &[0]);
+        assert_eq!(b.rest(Swing::Dual, true), &[0usize; 0]);
+        // Any other swing lands at once.
+        let mut b = Blows::default();
+        assert_eq!(b.step(Swing::Dual, false, true, true), Some(&[1, 0][..]));
+        assert_eq!(b.step(Swing::Dual, false, false, false), None);
+        assert_eq!(b.step(Swing::Dual, false, true, false), None);
+        assert_eq!(b.rest(Swing::Dual, false), &[0usize; 0]);
+    }
 
     #[test]
     fn each_swing_has_its_event_and_hands() {
@@ -446,6 +573,28 @@ mod tests {
         let power = Cover::of(&giant[2..], |_| true, 2.0);
         assert!(power.starts(false) && !power.none());
         assert!(Cover::of(&giant, |_| false, 0.0).none());
+        // Without stamina a power attack is no way out: not at what only
+        // it covers, unless there is nothing else.
+        let off = Cover::of(&giant, |_| true, 100f32.to_radians());
+        assert!(off.starts(true) && !off.affording(false).starts(true));
+        let ahead = Cover::of(&giant[..2], |_| true, 0.0).affording(false);
+        assert!(ahead.starts(true) && !ahead.kind(false));
+        let only = Cover::of(&giant[2..], |_| true, 2.0);
+        assert_eq!(only.affording(false), only);
+    }
+
+    #[test]
+    fn worn_weight_and_speed_mult_slow() {
+        assert_eq!(move_mult(100.0, 0.0), 1.0);
+        assert!((move_mult(100.0, 46.0) - (1.0 - 46.0 * 3.0 / 23.0 / 100.0)).abs() < 1e-6);
+        assert!((move_mult(100.0, 115.0) - 0.85).abs() < 1e-6);
+        assert_eq!(move_mult(100.0, f32::INFINITY), move_mult(100.0, 115.0));
+        assert!((move_mult(50.0, 115.0) - 0.425).abs() < 1e-6);
+        for odd in [f32::NAN, -10.0] {
+            assert_eq!(move_mult(100.0, odd), 1.0);
+        }
+        assert_eq!(move_mult(f32::NAN, 0.0), 1.0);
+        assert_eq!(move_mult(-50.0, 0.0), 0.0);
     }
 
     #[test]

@@ -44,7 +44,7 @@ pub use actor::{
 pub use alternate::{AlternateTextures, ShapeKey, ShapeTextureSet};
 pub use batch::{ActorTint, Instance, SkinnedItem, plan_frame};
 pub use cache::{AssetCache, AssetState};
-pub use camera::{CloseUp, FlyCamera, MoveInput};
+pub use camera::{COMPOSED_FOV_Y, CloseUp, DEFAULT_WORLD_FOV, FlyCamera, MoveInput, vertical_fov};
 pub use error::{RenderError, Result};
 pub use frame_copy::FrameCopier;
 pub use grade::{ColorGrade, GradeChange};
@@ -76,5 +76,5 @@ pub use gpu::{
     Gpu, GrassId, GrassStats, LodId, LodStats, Offscreen, Renderer, TerrainId, TreeLodId, WaterId,
 };
 pub mod scene;
-pub use scene::{FaceExpression, HeadLook, ModelLoader, NodePoses, Playing, Scene};
+pub use scene::{FaceExpression, HeadLook, Lap, ModelLoader, NodePoses, Playing, Scene};
 pub mod residency;

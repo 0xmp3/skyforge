@@ -87,6 +87,7 @@ use sky_game::setup::CellSetup;
 use sky_game::sink::{SceneSink, UiTarget};
 use sky_game::sky::{DEFAULT_TIME_SCALE, SkyClock};
 use sky_game::stream::StreamConfig;
+use sky_game::view::FovSettings;
 use sky_game::water::WaterOptions;
 use sky_loadorder::GlobalFormId;
 use sky_render::{
@@ -503,6 +504,28 @@ struct Args {
     /// folder must be yours alone.
     #[arg(long)]
     console_socket: Option<Option<PathBuf>>,
+    /// Do not keep the last minutes of play: F10 and the console's
+    /// `report` then write nothing (docs/testing.md, "Playtest reports").
+    #[arg(long)]
+    no_record: bool,
+}
+
+/// The viewer's flags for a report, with no folder of this machine: of a
+/// path only the file's name.
+fn flags_for_a_report() -> String {
+    let flags: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| {
+            let a = a.to_string_lossy();
+            let (flag, value) = match a.split_once('=') {
+                Some((f, v)) if f.starts_with('-') => (format!("{f}="), v),
+                _ => (String::new(), &*a),
+            };
+            let name = value.trim_end_matches(['/', '\\']);
+            format!("{flag}{}", name.rsplit(['/', '\\']).next().unwrap_or(""))
+        })
+        .collect();
+    format!("flags {}", flags.join(" "))
 }
 
 /// The frame to be drawn ahead of the compositor.
@@ -523,6 +546,9 @@ const HIDDEN_TICK: Duration = Duration::from_millis(16);
 
 /// Texture bytes uploaded per frame at most (keeps frames smooth while streaming).
 const UPLOAD_BUDGET: usize = 64 << 20;
+/// The frame thread's time for taking models and textures in, while the
+/// player sees the world (ours): what does not fit comes in the next frames.
+const TAKE_TIME: Duration = Duration::from_millis(3);
 
 /// `c` darkened by fade level `level`.
 fn faded_color(c: wgpu::Color, level: f32) -> wgpu::Color {
@@ -1083,7 +1109,8 @@ impl App {
         if let Some(gfx) = self.gfx.as_mut()
             && let Some(frame) = gfx.held.take()
         {
-            frame_parts::time(Part::Display, || present(gfx, frame));
+            // Its time is counted with the wait since the last frame.
+            present(gfx, frame);
             if self.pace.ahead() {
                 self.ahead = Ahead::Next;
             }
@@ -1521,7 +1548,14 @@ impl App {
         scene.set_animation_time(view.anim_time);
         let update = Instant::now();
         scene.take_pose_time();
+        // Under a fade to black or a loading screen there is no frame to
+        // hitch, and the wait is what counts.
+        scene.set_take_time((view.fade < 1.0).then_some(TAKE_TIME));
+        scene.set_timed(frame_parts::watching());
         scene.update(&mut gfx.renderer, UPLOAD_BUDGET);
+        for &(name, took, count) in scene.laps() {
+            frame_parts::note(name, took, count);
+        }
         let posing = scene.take_pose_time();
         frame_parts::add(Part::Animation, posing);
         frame_parts::add(Part::Upload, update.elapsed().saturating_sub(posing));
@@ -1657,6 +1691,17 @@ impl App {
                 Ok(()) => eprintln!("screenshot: {}", path.display()),
                 Err(e) => eprintln!("screenshot: {e:#}"),
             }
+        }
+        // A report's picture is the whole screen, the interface and all.
+        if let Some(shutter) = view.report_picture.take() {
+            let size = (gfx.config.width, gfx.config.height);
+            gfx.copier.copy(
+                &gfx.gpu.device,
+                &gfx.gpu.queue,
+                &frame.texture,
+                size,
+                move |rgb| shutter.take_sized(size, rgb),
+            );
         }
         if let Some(look) = self.socket.as_mut().and_then(ConsoleSocket::take_look) {
             match capture(&gfx.gpu, &frame.texture) {
@@ -1919,7 +1964,7 @@ fn session_config(
     data_dir: &std::path::Path,
     save_dir: &std::path::Path,
     ini_text: &Option<String>,
-    view: ViewDistances,
+    (view, fov): (ViewDistances, FovSettings),
     started: Instant,
 ) -> Result<SessionConfig<Engine>> {
     let stream_config = stream_config(args);
@@ -1941,6 +1986,7 @@ fn session_config(
     });
     let mut settings = Settings::load(path, ini_text.as_deref());
     settings.view = view;
+    settings.fov = fov;
     if let Some(d) = args.difficulty {
         settings.force(settings::DIFFICULTY, d.index() as f32);
     }
@@ -2016,6 +2062,7 @@ fn session_config(
         cell: args.cell.is_some(),
         // Set when the session starts, from the frames drawn until then.
         start_frame: 0,
+        record: (!args.no_record).then(flags_for_a_report),
         act_target: ActTarget {
             actor: args.meet_ref.map(form_id),
             distance: args.meet_distance,
@@ -2174,7 +2221,10 @@ fn main() -> Result<()> {
             .and_then(|p| std::fs::read_to_string(p).ok()),
     };
     let ini_path = instance_sources.as_ref().and_then(|s| s.ini.clone());
-    let distances = ViewDistances::read(ini_path.as_deref().or(args.ini.as_deref()));
+    let inis = sky_game::lod::read_inis(ini_path.as_deref().or(args.ini.as_deref()));
+    let inis = inis.as_deref().unwrap_or_default();
+    let distances = ViewDistances::from_ini(inis);
+    let fov = FovSettings::from_ini(inis);
     // A smoke run leaves the pointer to the desktop.
     let scripted_run = args.max_frames.is_some() || !args.screenshot_at.is_empty();
     let launch = Launch {
@@ -2189,7 +2239,8 @@ fn main() -> Result<()> {
         config: {
             let args = args.clone();
             Box::new(move |started| {
-                session_config(&args, &data_dir, &save_dir, &ini_text, distances, started)
+                let view = (distances, fov);
+                session_config(&args, &data_dir, &save_dir, &ini_text, view, started)
             })
         },
     };

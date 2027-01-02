@@ -155,6 +155,14 @@ power attacks `attackPowerStartInPlace`,
 gives the damage multiplier (2 for a power attack, 1.5 for each weapon of the
 dual power attack), the stamina multiplier and the attack type keyword that
 `IsAttackType` tests. Dual Savagery asks for the dual power attack's.
+The dual power attack is three blows, two by the left hand and one by the
+right (UESP "Skyrim:Combat"; "Skyrim:Weapons" counts the damage so), each a
+power attack's stamina at the `ATKD` multiplier. Its clips raise a `HitFrame`
+after `weaponLeftSwing`, `weaponSwing` and `weaponSwing`, 0.35 and 0.45 s
+apart, and the original raises the same events (seen in a recording of it).
+TODO(unverified): that the third is the left hand's. A dual attack's speed is
+the left weapon's. The plain dual attack's clip has one `HitFrame` and hits
+once with each hand, and the fists' dual power attack is not done.
 A swing sets the graph's `weaponSpeedMult` and `leftWeaponSpeedMult` from
 the actor values that Dual Flurry raises.
 
@@ -204,6 +212,11 @@ alike is TODO(unverified). So are the 0.5 s an emptied bar waits at least
 (`fDamagedStaminaRegenDelay`, read from its name), which damage the block's
 cost is taken from (here the attack's, after perks and the sneak multiplier,
 before armor and block) and that a block still holds with no stamina left.
+Against them, case 1 of the same page: an action that costs exactly what is
+left starts no pause there, and one waits 0.5 s here. Not used, and its role
+not known: `fOutOfBreathStaminaRegenDelay` (3.0, CK wiki "Category:Settings").
+A creature without a point of stamina swings no power attack, unless it has no
+other attack.
 A blocked spell costs nothing. Somebody fighting the player puts its health,
 stamina and magicka on their combat rates.
 
@@ -212,7 +225,8 @@ swimming or over-encumbered, and needs a point to start. Worn weight is the
 armor and the weapons equipped, after the perks on each armor piece's weight
 (Conditioning, Unhindered). The Steed Stone's is not applied yet: it comes
 from its effect's perk, which is not given (#516). Once out of stamina the
-sprint ends and the key is pressed anew (TODO(unverified)). Nobody else
+sprint ends and the key is pressed anew (TODO(unverified)). A sprint that
+gets nowhere (held against a wall) costs nothing (TODO(unverified)). Nobody else
 sprints here, and the player rides no horse of its own.
 
 A raised guard slows the run (UESP "Skyrim:Block") to the graph's blocking
@@ -228,6 +242,25 @@ and Shield Charge's knocking down of what is run into, are not looked at here.
 
 With the game's records 100 stamina lasts 14.3 s in the starting clothes,
 7.5 s in iron (weight 46) and 5.5 s in daedric (81).
+
+## Speed: worn weight and `SpeedMult`
+
+Weapons and gear equipped slow a walk, a run and a sprint by 3/23 % a unit
+of weight, 15 % at 115 and above (UESP "Skyrim:Transport"), after the armor
+weight perks. `SpeedMult` scales the same speeds: a percentage, its base the
+`NPC_`'s `ACBS` speed multiplier (xEdit), lowered by the frost and poison
+slows. The two multiply (`sky_game::combat::attacks::move_mult`).
+
+The page speaks of the player: that everybody else is slowed alike is
+TODO(unverified), as are the multiplying and that swimming slows too. Every
+weapon the gear holds counts, a bow an actor carries with its sword drawn too
+(TODO(unverified)). The graph is asked for the slowed speed, so a human's
+walk and run clips follow it. A creature whose clips have their own speed
+keeps the pace within a quarter of the slowed gait, and may slide when slowed
+further (frost). The game changes the player's speed only when its carried
+weight does (CK wiki "Actor Value"), and an NPC's only then or when it draws or
+sheathes a weapon (UESP "Skyrim:Slow", as a bug); here both change at once. Flight, fast
+travel's time and the turn rates are not scaled.
 
 ## Swings
 
@@ -307,6 +340,25 @@ otherwise slide round the foe and leave the attacker behind it (a giant's
 power attack moves 327 units). TODO(unverified): what stops a lunge in the
 original.
 
+#### The player staggered
+
+A power attack, a bash, a stagger effect or `KnockAreaEffect`, a shout's push,
+a trap that staggers and an explosion that knocks down stagger the player too
+(`sky_game::combat::stagger`): its own graphs, in first person and third, get
+`staggerStart` (with `staggerMagnitude` when an effect says how strong) and end
+it on `staggerStop`, about 1.25 s later with the vanilla graph. The equip
+cleared `bAttached` and `currentDefaultState`, so both are told again with the
+stagger: without them the graph takes no attack afterwards. Meanwhile its
+swing, draw, block, casts and shout end, and it can neither fight, sprint nor
+jump; it still walks (UESP "Skyrim:Combat", "Staggering", which wants that
+verified). On furniture, on a ride or swimming it is not staggered, as that
+would take its graph out of the pose for good (TODO(unverified)). A load ends a stagger: it is not saved.
+The console's `stagger` does it by hand.
+
+TODO(unverified): the player follows the others' rule, so a power attack
+staggers through a block, and armor's weight counts for nothing. UESP
+"Skyrim:Block" says blocking reduces staggering, with no rule given.
+
 #### After a stagger
 
 The human graphs go back to the readied weapon by themselves. The draugr,
@@ -351,7 +403,11 @@ sends these events, and both limits.
   hit whatever the camera.
 - The clips play at the weapon's speed: `weaponSpeedMult` and
   `leftWeaponSpeedMult` are the `WEAP` speed times the actor value, for NPCs
-  too.
+  too. A greatsword, battleaxe or warhammer's is also times
+  `fWeaponTwoHandedAnimationSpeedMult` (1.5, CK wiki "Category:Settings"), so
+  that hit to hit takes 34/45 s over the speed (13/15 s with one hand; UESP
+  "Skyrim:Two-handed" and "Skyrim:One-handed"). TODO(unverified): that bows and
+  crossbows are not sped up by it.
 - Raising the block or shouting takes the graph out of the attack, so the
   swing ends there, hit or not; a shout ends a bash too.
 - The fists' graph states hear no `attackPowerStartInPlace`: their power attack
@@ -561,7 +617,21 @@ to `NPC`: 48 to 130 units in front of the attacker in the vanilla files,
 facing it for most, facing away for the sneak and backstab ones. Each actor's
 graph plays its own side: the renderer binds the clip's tracks to the
 skeleton by name, the `2_` tracks for the victim and the others for the
-attacker, the roots left out.
+attacker, the roots left out. A side is the graph's: the victim keeps the
+`2_` tracks once dead and past the killmove, for as long as its graph plays
+the pair, and neither actor is moved by its AI until no clip of the pair
+plays (the killer's clip ends up to a second after the death).
+
+The victim is placed once, where the clip's first frame puts it from the
+killer. When the killer stands on the landscape (within 8 units of it), the
+victim is set on the landscape under its place (looked for within 35 units
+of the killer's height): the pair's clips are made for flat ground, and on a
+14 degree hill the victim stood some 20 units in the ground or over it
+(measured here). Indoors, for a killer on a stair, a rock or a floor, and
+where something fixed (a walkway, a porch) lies more than 8 units over the
+land at the victim's place, it keeps the height the clip gives. TODO(unverified): what the original does on
+uneven ground; the offsets are not scaled with the actors, and no source
+says whether the original scales them.
 
 Most paired events are global wildcards of the behavior graphs: a plain send
 leaves all but one human event and the dragon's untaken, whatever the actor
@@ -670,7 +740,9 @@ The melee killmoves the player does, and those done on it, are filmed as
 the camera paths say (`CPTH`, `CAMS`; `crates/game/src/killcam.rs`). The paths are a tree with conditions,
 walked as the idle tree is; the first node with shots wins. A path's shots
 play in turn: the camera stands where the shot's model (`Cameras\*.nif`)
-moves it, in the frame of the actor the shot names, looks at its target, is
+moves it, in the frame of the actor the shot names, with the angle of the
+model's camera, looks at its target's posed torso (the body part data's
+"VATS Target", `NPC Spine2`), is
 stopped by what stands still (where that would bring it within 60 units of
 what it looks at, it looks from higher instead), and the game runs at the
 shot's global time multiplier. The player's body is drawn in every filmed
@@ -678,6 +750,17 @@ frame (the camera waits for its models in first person) and there is no
 crosshair or prompt; the view is given back after the last shot, or once the
 pair is over and the shot has had its shortest time. When the player is the
 victim, the shots' attacker is the killer, and they go on past the death.
+
+Seen in first person, a pair moves the view as the view model's camera
+node does: its travel, pitch and roll. The crosshair and the prompt are gone
+for as long as the pair lasts.
+
+No source says how the engine plays a shot. Of the readings tried against
+every melee shot over the melee paired clips, the model node's rotation
+taken as the view holds the pair in under one frame in ten, and an origin at
+the feet puts cameras underground (their models go down to 28 under it);
+the origin's height (68.9, or nearer the head) and the body part looked at
+stay open (#659, TODO(unverified)).
 
 The conditions answered: `GetPairedAnimation`, `IsPC1stPerson`,
 `GetRandomPercent`, `GetIsRace`, `HasKeyword`, `GetGraphVariableInt`,
@@ -705,9 +788,6 @@ and can name the path.
 
 TODO(unverified): that the original shows no crosshair then (`hudmenu.swf`
 has no HUD mode for a killmove, so compass, meters and messages stay).
-
-The dead player has no fall or ragdoll of its own: after a killmove on it, it
-stands until the load (#642).
 
 TODO(unverified), since no public source describes the playback: the walk of
 the tree; the frame a shot's model moves in (x right, y ahead, the origin
@@ -996,10 +1076,26 @@ corpse lies as it fell, whatever pose it died in or blow it took.
 ## The player's death
 
 The player is not essential: at 0 health it dies. It can no longer move, act
-or save, the actors fighting it stop, and after `fPlayerDeathReloadTime` (5 s)
-the newest save that can be read loads: damaged
-ones are passed over for older ones. Without one the player stays dead. A dead player cannot activate anything, and a conversation it was
-in ends.
+or save, the actors fighting it stop, and after `fPlayerDeathReloadTime` (5 s;
+CK wiki, "Category:Settings") the newest save that can be read loads: damaged
+ones are passed over for older ones. Without one the player stays dead. A dead
+player cannot activate anything (no prompt, no crosshair), and a conversation
+it was in ends.
+
+Its body falls as any dead actor's does ([Ragdolls](#ragdolls)): from the pose
+it was last drawn in, pushed by the killing blow. A killmove it dies by holds
+it until the pair is over, and it falls from where the body then is. The view
+is third person, about the body, and the arms go (UESP, "Skyrim:First Time
+Players": a third person view of the death, then the latest save). One that
+died in first person waits up to a second for its body to be drawn, and then
+falls from the skeleton's rest pose. While it lies it has no capsule and does
+not move; what moves it (the door it was going through as it died, a script)
+takes the body along, to fall there again once the collision there is in. A
+load stands it up. No save holds its body.
+
+TODO(unverified): that the crosshair goes; where the camera looks from; what
+the original does with no save to load; and the slow motion the same UESP page
+speaks of, whose rate no source gives, is not done (#642).
 
 A load ends the conversation, the player's block and draw, and the
 killmoves playing (the player held as a victim is let go), and removes the

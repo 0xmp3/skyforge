@@ -281,7 +281,8 @@ gates `HELO`, "Allow Idle Chatter" `IDLE`, "Random conversations" both actors of
 event, "Friendly fire comments" the `HIT_` line for a friend's blow (a friend
 by [relationship](https://ck.uesp.net/wiki/Relationship), else by faction, or a teammate the player
 strikes), and "World Interactions" the condition `GetAllowWorldInteractions`
-([page](https://ck.uesp.net/wiki/GetAllowWorldInteractions)). The override of the running
+([page](https://ck.uesp.net/wiki/GetAllowWorldInteractions); the player runs no package, so it
+is false of him unless he does a favor). The override of the running
 procedure (`PFOR`, `PFO2`) wins over the package's flags; the masters override these bits in one
 template, `DLC2SleepBuild`. The other lines ask no flag.
 
@@ -342,7 +343,9 @@ conditions cannot be answered, the actions are waited for as well: also where it
 action the scene does not have, as four phases of the masters do (TODO(unverified)). A
 dialogue action is complete when the line was said (the host's `say_finished`, or after 120 s), a timer when its
 seconds ran out, a package action when the actor arrived, or, for a package that shouts, says,
-casts, attacks or greets, when that is done (or after 60 s). The packages are put
+casts, attacks or greets, when that is done (or after 60 s, the time the actor fights not
+counted: Helgen's guide pulls the bridge's lever after his fight with the archers, however long
+it was; TODO(unverified): that the original has no limit at all). The packages are put
 first in the actor's list and taken away when the scene lets go of them
 ([`scene_host.rs`](../crates/game/src/session/scene_host.rs)), two updates later, so that an
 actor picks none of its own between two phases (a phase that ends with a script begins the next

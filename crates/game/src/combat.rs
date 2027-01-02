@@ -178,6 +178,7 @@ mod package_act;
 mod package_weapon;
 pub mod player_turn;
 pub mod shout;
+mod stagger;
 pub mod style;
 pub mod summon;
 pub mod swing;
@@ -997,6 +998,8 @@ pub struct Fighter {
     cost: f32,
     /// Attacks its graph refused in a row ([`REFUSALS`]).
     refusals: u8,
+    /// The blows of the swing under way.
+    blows: attacks::Blows,
     /// The foe it fought when it went down, fought again when it gets
     /// up (bleedout clears the combat target).
     resume: Option<GlobalFormId>,
@@ -1116,6 +1119,7 @@ impl Fighter {
             asked: false,
             cost: 0.0,
             refusals: 0,
+            blows: Default::default(),
             resume: None,
         }
     }
@@ -1127,6 +1131,7 @@ impl Fighter {
         self.attack_stop_owed |= self.phase == Phase::Aiming && phase != Phase::Aiming;
         self.phase = phase;
         self.timer = 0.0;
+        self.blows = attacks::Blows::default();
     }
 
     /// Whether it stays staggered: for [`STAGGER_TIME`], and longer while
@@ -1236,6 +1241,15 @@ impl Fighter {
             Phase::Calm
         });
         block
+    }
+}
+
+/// Whether a blow of `kind` staggers: a power attack or a bash.
+fn staggers(kind: BlowKind, power: bool) -> bool {
+    match kind {
+        BlowKind::Melee => power,
+        BlowKind::Bash => true,
+        BlowKind::Shot | BlowKind::Spell => false,
     }
 }
 
@@ -1362,6 +1376,11 @@ pub struct CombatConfig {
     /// stops going on (from the foe itself, a fighter that stops further
     /// off than this would never slow).
     pub slowdown: f32,
+    /// `fWeaponTwoHandedAnimationSpeedMult`: how much faster than its
+    /// `WEAP` speed says a two-handed melee weapon swings
+    /// ([`Combat::swing_speeds`]). No vanilla master sets it; the CK
+    /// wiki's "Category:Settings" lists 1.5.
+    pub two_handed_speed: f32,
 }
 
 /// How hard a killing blow throws the corpse: `fDeathForceDamageMin`/
@@ -1435,6 +1454,7 @@ impl Default for CombatConfig {
             death_force: DeathForce::default(),
             warning_timer: 5.0,
             slowdown: 96.0,
+            two_handed_speed: 1.5,
         }
     }
 }
@@ -1488,6 +1508,7 @@ impl CombatConfig {
                 "fDeathForceRangedForceMax",
                 "fWarningTimer",
                 "fCombatApproachTargetSlowdownDistance",
+                "fWeaponTwoHandedAnimationSpeedMult",
             ],
         );
         let v: Vec<Option<f32>> = raw.iter().map(|b| b.map(f32::from_le_bytes)).collect();
@@ -1537,6 +1558,9 @@ impl CombatConfig {
             },
             warning_timer: or(41, d.warning_timer),
             slowdown: or(42, d.slowdown),
+            two_handed_speed: v[43]
+                .filter(|m| m.is_finite() && *m > 0.0)
+                .unwrap_or(d.two_handed_speed),
         }
     }
 }
@@ -1600,6 +1624,8 @@ pub struct PlayerFight {
     swing: Option<swing::PlayerSwing>,
     /// The next swing of a combo started.
     chained: bool,
+    /// Its stagger under way ([`stagger`]).
+    stagger: Option<stagger::Stagger>,
 }
 
 /// The player as the others sense it, and what they make of it.
@@ -2178,7 +2204,9 @@ impl Combat {
 
     /// Staggers a running actor, as a blow does.
     pub fn stagger_actor(&mut self, actor: GlobalFormId) {
-        if let Some(f) = self.fighters.get_mut(&actor) {
+        if actor == GlobalFormId::new(0, crate::player_body::PLAYER_REF) {
+            self.stagger_player(actor, None);
+        } else if let Some(f) = self.fighters.get_mut(&actor) {
             f.stagger();
         }
     }
@@ -2258,6 +2286,7 @@ impl Combat {
         self.decapitated.clear();
         self.blows.clear();
         self.world_blows.clear();
+        self.drop_player_stagger();
         self.player.blocking = false;
         self.player.draw = None;
         self.player_end_swing();
@@ -2423,7 +2452,15 @@ impl Combat {
             });
             rt.set_held(id, hands);
         }
-        self.advance_killmoves(ai, animators, scales, rt, (player_id, player), dt);
+        self.advance_killmoves(
+            ai,
+            animators,
+            scales,
+            (rt, collision),
+            (player_id, player),
+            dt,
+        );
+        self.advance_player_stagger(dt);
         self.aim_summons(ai, scales, rt, (player_id, player));
         // Who fought whom last frame, for those who help.
         let fights: Vec<(GlobalFormId, GlobalFormId)> = self
@@ -2450,6 +2487,7 @@ impl Combat {
             .iter()
             .filter(|(_, f)| f.phase == Phase::Staggered)
             .map(|(&id, _)| id)
+            .chain(self.player_staggered().then(|| rt.player()))
             .collect();
         let mut guarding: std::collections::HashSet<GlobalFormId> = self
             .fighters
@@ -3437,6 +3475,8 @@ impl Combat {
             });
             // One with no attack at all is timed out as before.
             let cover = cover.filter(|c| !c.none());
+            let affords = rt.actor_value(id, "stamina").unwrap_or(0.0) >= 1.0;
+            let cover = cover.map(|c| c.affording(affords));
             let covered = cover.map_or(ahead, |c| c.starts(ahead));
             let Some(fighter) = self.fighters.get_mut(&id) else {
                 continue;
@@ -3481,10 +3521,9 @@ impl Combat {
                 continue;
             }
             let dual = self.gear.get(&id).is_some_and(|g| g.dual());
-            let stamina = rt.actor_value(id, "stamina").unwrap_or(0.0);
             let power_chance =
                 tactics.power_chance(staggered.contains(&target), guarding.contains(&target));
-            let power = stamina >= 1.0 && self.rng.range(0.0, 1.0) < power_chance;
+            let power = affords && self.rng.range(0.0, 1.0) < power_chance;
             let power = cover.map_or(power, |c| c.kind(power));
             let swing = attacks::pick_swing(dual, power, self.rng.range(0.0, 1.0));
             let cost = if power {
@@ -3888,7 +3927,7 @@ impl Combat {
             // A swing's clip plays at its weapon's speed: its time too.
             let pace = match self.fighters.get(&id).map(|f| f.phase) {
                 Some(Phase::Attacking { swing, .. }) if anim.is_some() => {
-                    self.swing_speeds(rt, id)[usize::from(swing == Swing::Left)]
+                    self.swing_speeds(rt, id)[swing.speed_of()]
                 }
                 _ => 1.0,
             };
@@ -3916,12 +3955,20 @@ impl Combat {
                         f.timer * pace,
                         anim.map(|_| &raised as &dyn Fn(&str) -> bool),
                     );
-                    if !hit && at_hit {
+                    // Without a graph to count its blows they land as one.
+                    let hands = if anim.is_some() {
+                        let frame = raised("HitFrame");
+                        f.blows.step(swing, power, frame, !hit && at_hit)
+                    } else {
+                        (!hit && at_hit).then(|| swing.blows(power))
+                    };
+                    if let Some(hands) = hands {
                         f.phase = Phase::Attacking {
                             power,
                             hit: true,
                             swing,
                         };
+                        // The same swing goes on: its blows are kept.
                         if let Some(target) = f.target {
                             self.strike(
                                 ai,
@@ -3930,7 +3977,7 @@ impl Combat {
                                 (player_id, player),
                                 id,
                                 target,
-                                (swing, power),
+                                (swing, power, hands),
                             );
                         }
                     }
@@ -4253,7 +4300,7 @@ impl Combat {
         player: (GlobalFormId, Vec3),
         attacker: GlobalFormId,
         target: GlobalFormId,
-        (swing, power): (Swing, bool),
+        (swing, power, hands): (Swing, bool, &[usize]),
     ) -> Option<Blow> {
         let me = Self::spot(ai, scales, attacker)?;
         let foe = Self::spot_of(ai, scales, player, target)?;
@@ -4269,10 +4316,10 @@ impl Combat {
             return None;
         }
         let blocking = self.blocks(ai, scales, player, target, me.feet);
-        self.hit_with(rt, attacker, target, (swing, power), blocking)
+        self.hit_with(rt, attacker, target, (swing, power, hands), blocking)
     }
 
-    /// Each weapon of the swing hits `target` (the last blow is
+    /// Each of `hands` hits `target` (the last blow is
     /// returned), the attack's type said to the runtime meanwhile (for
     /// the perks that ask `IsAttackType`).
     fn hit_with(
@@ -4280,13 +4327,13 @@ impl Combat {
         rt: &mut Runtime,
         attacker: GlobalFormId,
         target: GlobalFormId,
-        (swing, power): (Swing, bool),
+        (swing, power, hands): (Swing, bool, &[usize]),
         blocking: bool,
     ) -> Option<Blow> {
         let info = self.attack_info(rt, attacker, swing, power);
         rt.set_attack_type(attacker, info.attack_type);
         let mut last = None;
-        for &hand in swing.hands() {
+        for &hand in hands {
             let (raw, source) = self.swing(rt, attacker, hand, info.damage_mult);
             last = Some(self.apply(
                 rt,
@@ -4341,13 +4388,14 @@ impl Combat {
     }
 
     /// The stamina a power attack of `swing` costs: each weapon's
-    /// (perks included), the dual power attack's by its stamina
-    /// multiplier. TODO(unverified): how the engine adds the two.
+    /// (perks included), the dual power attack's three by its stamina
+    /// multiplier each (UESP "Skyrim:Combat": three power attacks, at
+    /// half). TODO(unverified): that all of it is paid at the start.
     fn swing_cost(&mut self, rt: &Runtime, actor: GlobalFormId, swing: Swing) -> f32 {
         let mult = self.attack_info(rt, actor, swing, true).stamina_mult;
         let gear = self.gear.get(&actor);
         let cost: f32 = swing
-            .hands()
+            .blows(true)
             .iter()
             .map(|&h| {
                 let w = gear.and_then(|g| g.hand(h));
@@ -4475,8 +4523,8 @@ impl Combat {
 
     /// What `actor` carries on its body and in its hands weighs, after
     /// its perks on each armor piece ("Mod Armor Weight": Conditioning,
-    /// Unhindered, the Steed Stone).
-    pub fn worn_weight(&self, rt: &mut Runtime, actor: GlobalFormId) -> f32 {
+    /// Unhindered). The Steed Stone's perk is not given yet (#516).
+    pub fn worn_weight(&self, rt: &Runtime, actor: GlobalFormId) -> f32 {
         use sky_records::perk::entry_point::MOD_ARMOR_WEIGHT;
         let Some(gear) = self.gear.get(&actor) else {
             return 0.0;
@@ -4494,6 +4542,14 @@ impl Combat {
             .map(|a| rt.perk_value(actor, MOD_ARMOR_WEIGHT, a.weight, [a.form, None]))
             .sum();
         (held + worn).max(0.0)
+    }
+
+    /// What `actor` walks, runs and sprints at, of its movement type's
+    /// speeds: its `SpeedMult`, less what it wears
+    /// ([`attacks::move_mult`]).
+    pub fn move_mult(&self, rt: &Runtime, actor: GlobalFormId) -> f32 {
+        let speed = rt.actor_value(actor, "speedmult").unwrap_or(100.0);
+        attacks::move_mult(speed, self.worn_weight(rt, actor))
     }
 
     /// The share the target's block takes off the hit `s`: its shield's
@@ -4778,7 +4834,7 @@ impl Combat {
         let armor = self.armor_of(rt, target);
         let difficulty = self.difficulty_mult(player, attacker, target);
         let mut total = 0.0;
-        for &hand in swing.hands() {
+        for &hand in swing.blows(power) {
             let (raw, source) = self.swing(rt, attacker, hand, info.damage_mult);
             let tabs = [source, Some(target)];
             let mut raw = rt.perk_value(attacker, ep::MOD_ATTACK_DAMAGE, raw, tabs);
@@ -4821,6 +4877,7 @@ impl Combat {
     /// its graph is to be told of it (a killmove's pair takes the graph
     /// over, and tells it nothing).
     pub fn release_player(&mut self) -> Vec<PlayerAct> {
+        self.drop_player_stagger();
         self.player_end_swing();
         let mut told = Vec::new();
         if self.player.draw.take().is_some() {
@@ -4857,7 +4914,7 @@ impl Combat {
         ai: &mut Ai,
         animators: &mut HashMap<GlobalFormId, Animator>,
         scales: &HashMap<GlobalFormId, f32>,
-        rt: &mut Runtime,
+        (rt, collision): (&mut Runtime, Option<&CollisionWorld>),
         player: (GlobalFormId, Vec3),
         dt: f32,
     ) {
@@ -4867,6 +4924,24 @@ impl Combat {
         }
         let mut done = Vec::new();
         let mut held = None;
+        // Where the pair puts the victim of a killer at `feet`, set on
+        // the landscape when the killer stands on it and nothing else is
+        // to stand on there.
+        let place = |feet: Vec3, yaw, k: &killmove::Killmove| {
+            let (at, face) = killmove::align(feet, yaw, &k.pairing);
+            let land = |p: Vec3| collision?.terrain_height(p, killmove::LAND_REACH);
+            let on_land = land(feet).is_some_and(|z| (z - feet.z).abs() <= killmove::ON_LAND);
+            let spot = at.with_z(feet.z);
+            let bare = |z: &f32| {
+                let from = spot + Vec3::Z * killmove::LAND_REACH;
+                let top =
+                    collision.and_then(|c| c.fixed_ground_below(from, 2.0 * killmove::LAND_REACH));
+                top.is_none_or(|top| top - z <= killmove::ON_LAND)
+            };
+            let ground = land(spot).filter(|z| on_land && bare(z));
+            let at = ground.map_or(at, |z| at.with_z(z + k.pairing.offset.z));
+            (at, face)
+        };
         for (i, k) in self.killmoves.iter_mut().enumerate() {
             k.timer += dt;
             let killer = if k.attacker == player.0 {
@@ -4905,7 +4980,7 @@ impl Combat {
                 && let Some((feet, yaw)) = killer
             {
                 k.aligned = true;
-                let (at, face) = killmove::align(feet, yaw, &k.pairing);
+                let (at, face) = place(feet, yaw, k);
                 if k.victim == player.0 {
                     held = Some((at, face));
                 } else {
@@ -4925,7 +5000,7 @@ impl Combat {
             } else if k.victim == player.0
                 && let Some((feet, yaw)) = killer
             {
-                held = Some(killmove::align(feet, yaw, &k.pairing));
+                held = Some(place(feet, yaw, k));
             }
             if k.decapitation
                 && !k.beheaded
@@ -5289,6 +5364,8 @@ impl Combat {
             if !matches!(outcome, HitOutcome::Damaged(_)) {
                 self.player.blocking = false;
                 self.player.draw = None;
+            } else if !s.quiet && staggers(s.kind, s.power) {
+                self.stagger_player(player, None);
             }
         } else if matches!(outcome, HitOutcome::Damaged(_)) && !s.quiet {
             // An arrow meant for someone else that hits a friend or an
@@ -5305,11 +5382,7 @@ impl Combat {
                 );
             // The target fights back; a power attack or a bash staggers it.
             let f = self.answer(rt, s.attacker, s.target, stray);
-            let staggers = match s.kind {
-                BlowKind::Melee => s.power,
-                BlowKind::Bash => true,
-                BlowKind::Shot | BlowKind::Spell => false,
-            };
+            let staggers = staggers(s.kind, s.power);
             // Nothing staggers one held by a killmove or paralysis, or
             // down. TODO(unverified): the original's rule; its graphs
             // play no stagger from those states.

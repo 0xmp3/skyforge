@@ -2250,6 +2250,7 @@ impl AiDriver {
         };
         g.update(frame, dt);
         self.combat.player_power_heard(g);
+        self.combat.player_stagger_heard(g);
         let first = self.footsteps.len();
         let told = self.anim_events.len();
         let heard = self.sounds.len();
@@ -2444,10 +2445,12 @@ impl AiDriver {
         } else if old != Some(scale) {
             self.ai.set_capsule(reference, spec.capsule);
         }
-        // Held only while its animator gets it up: a new animator (or
-        // none) is not getting up from anything.
-        let busy = self.animators.get(&reference).is_some_and(Animator::busy);
-        self.ai.hold(reference, busy);
+        // Held only while its animator gets it up or a killmove has it: a
+        // new animator (or none) is not getting up from anything.
+        let still = self.animators.get(&reference);
+        let still = still.is_some_and(Animator::holds_still);
+        self.ai
+            .hold(reference, still || self.combat.in_pair(reference));
     }
 
     /// The quest whose alias gave `actor` its package `package`.
@@ -2581,8 +2584,8 @@ impl AiDriver {
             return false;
         };
         let up = a.get_up();
-        let busy = a.busy();
-        self.ai.hold(reference, busy);
+        let still = a.holds_still() || self.combat.in_pair(reference);
+        self.ai.hold(reference, still);
         up
     }
 
@@ -3166,8 +3169,12 @@ impl AiDriver {
         let mut holds = Vec::new();
         let mut seats = Vec::new();
         let mut over = Vec::new();
+        let mut mults = Vec::new();
         self.holding.clear();
         for (i, a) in self.ai.actors().iter().enumerate() {
+            if let Some(rt) = runtime {
+                mults.push((a.reference, self.combat.move_mult(rt, a.reference)));
+            }
             let Some(anim) = self.animators.get_mut(&a.reference) else {
                 continue;
             };
@@ -3294,8 +3301,9 @@ impl AiDriver {
             if let Some(at) = anim.take_landing() {
                 landed.push((a.reference, at));
             }
-            if anim.busy() != self.ai.is_held(a.reference) {
-                held.push((a.reference, anim.busy()));
+            let still = anim.holds_still() || self.combat.in_pair(a.reference);
+            if still != self.ai.is_held(a.reference) {
+                held.push((a.reference, still));
             }
         }
         for (r, h) in held {
@@ -3326,6 +3334,9 @@ impl AiDriver {
         }
         for (r, yaw) in turns {
             self.ai.set_yaw(r, yaw);
+        }
+        for (r, mult) in mults {
+            self.ai.set_speed_mult(r, mult);
         }
         for (r, pace) in paces {
             self.ai.set_pace(r, pace);
@@ -3599,8 +3610,9 @@ impl AiDriver {
             Some((
                 self.keys.get(&a.reference)?.as_str(),
                 place,
-                // A killmove's victim plays the second side of the pair.
-                anim.map(|m| m.mix().with_support(self.combat.is_victim(a.reference))),
+                // A killmove's victim plays the second side of the pair,
+                // also once dead and past the killmove.
+                anim.map(|m| m.mix().with_support(m.plays_victim())),
             ))
         })
     }

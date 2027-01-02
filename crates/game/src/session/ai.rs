@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use glam::Vec3;
+use glam::{Mat4, Quat, Vec3};
 use sky_loadorder::GlobalFormId;
 use sky_physics::CollisionWorld;
 use sky_render::{Instance, MoveInput, PointLight};
@@ -84,6 +84,10 @@ impl AiPerf {
 /// The player's actor base (`Player`, `NPC_`).
 pub(super) const PLAYER_BASE: u32 = crate::player_body::PLAYER_BASE;
 
+/// How long the dead player's fall waits for its body to be drawn
+/// (seconds).
+const FALL_WAIT: f32 = 1.0;
+
 /// The player's body ([`crate::player_body`]): its graph's project
 /// being read, and the gear the body in the scene was made with.
 #[derive(Default)]
@@ -108,8 +112,16 @@ pub(super) struct PlayerBodyView {
     pub(super) view_loading: Option<Receiver<ViewModelAssets>>,
     pub(super) view_tried: bool,
     pub(super) view_shown: Option<Option<crate::combat::Gear>>,
+    /// How long the dead player's body has been awaited, to fall from the
+    /// pose it is drawn in. Back to 0 while it lives or once it fell.
+    fall_wait: f32,
     /// The first person skeleton's camera node at rest (model space).
     pub(super) view_camera: Vec3,
+    /// How that node is turned at rest.
+    view_camera_turn: Quat,
+    /// The eye, the way ahead and up of a killmove seen in first person
+    /// ([`crate::player_body::pair_view`]). Set each frame. Not saved.
+    pub(super) pair_view: Option<[Vec3; 3]>,
     /// How far the first person eye is off where it stands
     /// ([`crate::player_body::eye_drop`]): set each frame from the posed
     /// view model (and, sneaking, last frame's), 0 without one. Not saved.
@@ -127,7 +139,7 @@ type Awaited = (
 
 /// What the view model needs read: the first person project and its
 /// skeleton's camera node at rest.
-type ViewModelAssets = Option<(Arc<sky_hkx::graph::Project>, Vec3)>;
+type ViewModelAssets = Option<(Arc<sky_hkx::graph::Project>, Mat4)>;
 
 /// The sound, spray and blood of each blow that landed: its impact
 /// (`crate::impacts`) from what struck and what was struck, placed at
@@ -241,6 +253,9 @@ fn blow_effects<A: AudioOut>(
 impl<A: AudioOut> Session<A> {
     pub(super) fn start_ai(&mut self, physics: PhysicsData) {
         self.camera_settings = crate::view::CameraSettings::read(&self.world);
+        if let Some(fov) = self.settings.fov.first_person {
+            self.camera_settings.view_model_fov = fov;
+        }
         if !self.ai_on {
             return;
         }
@@ -384,7 +399,8 @@ impl<A: AudioOut> Session<A> {
                         project.character.behavior,
                         project.character.animations.len()
                     );
-                    body.view_camera = camera;
+                    let (_, turn, at) = camera.to_scale_rotation_translation();
+                    (body.view_camera, body.view_camera_turn) = (at, turn);
                     ai.driver
                         .set_view_graph(Some(PlayerGraph::first_person(project)));
                     body.view_loading = None;
@@ -406,7 +422,7 @@ impl<A: AudioOut> Session<A> {
                             .ok()
                             .and_then(|b| sky_render::skin::Skeleton::from_nif_bytes(&b).ok())
                             .and_then(|s| s.bones.get(crate::player_body::CAMERA_NODE).copied())
-                            .map_or(Vec3::ZERO, |m| m.w_axis.truncate());
+                            .unwrap_or(Mat4::IDENTITY);
                         let _ = tx.send(project.map(|p| (p, camera)));
                     });
                     body.view_loading = Some(rx);
@@ -414,7 +430,6 @@ impl<A: AudioOut> Session<A> {
                 None => {}
             }
         }
-        let walking = rig.mode() == Mode::Walk;
         let ride = self.ride_pose(GlobalFormId::new(0, PLAYER_REF));
         // On furniture: on its marker, facing its heading.
         let (feet, yaw) = match self.furniture.seated {
@@ -427,8 +442,12 @@ impl<A: AudioOut> Session<A> {
             let ahead = m.transform_vector3(Vec3::Y);
             (m.w_axis.truncate(), ahead.y.atan2(ahead.x))
         });
+        // Before the graph moves on: what is drawn is how it died.
+        self.fall_dead_player(dt, gear.as_ref(), (feet, yaw), scene);
+        let death_view = self.death_view();
+        let walking = self.rig.mode() == Mode::Walk;
         // Character creation shows the new body standing.
-        if !paused || creating {
+        if (!paused || creating) && self.rig.fallen().is_none() {
             self.animate_player_body(dt, gear.as_ref(), feet, yaw);
         }
         // Only now that the graphs heard the frame: where getting onto
@@ -446,7 +465,7 @@ impl<A: AudioOut> Session<A> {
         // player's graphs have taken the pair (they say which moves only a
         // camera from outside can film).
         if !paused {
-            self.update_killcam(real);
+            self.update_killcam(real, &*scene);
         }
         let world = &self.world;
         // A first person player's body may still have its models to load:
@@ -479,6 +498,7 @@ impl<A: AudioOut> Session<A> {
         // The free camera sees the body too.
         let free = self.play.free_camera.is_some();
         let third = self.view.third_person
+            || death_view
             || self.furniture.busy()
             || creating
             || free
@@ -554,11 +574,10 @@ impl<A: AudioOut> Session<A> {
         let first = arms && !third && walking && ai.driver.view_graph().is_some();
         // The camera node as the clip playing has it (as at rest until the
         // view model is posed).
-        let posed = first
+        let node = first
             .then(|| scene.actor_node(VIEW_MODEL_KEY, crate::player_body::CAMERA_NODE))
-            .flatten()
-            .map(|m| m.w_axis.truncate())
-            .filter(|p| p.is_finite());
+            .flatten();
+        let posed = node.map(|m| m.w_axis.truncate()).filter(|p| p.is_finite());
         let rest = self.player_body.view_camera;
         let before = self.player_body.eye_drop;
         let dt = if paused { 0.0 } else { dt };
@@ -574,14 +593,34 @@ impl<A: AudioOut> Session<A> {
                 0.0
             }
         };
+        let rest_turn = self.player_body.view_camera_turn;
+        let pair = node.filter(|_| self.killcam.in_pair()).and_then(|node| {
+            let look = (yaw, self.camera.pitch);
+            let rest = (rest, rest_turn);
+            crate::player_body::pair_view(self.camera.position, look, rest, node)
+        });
+        self.player_body.pair_view = pair.map(|(_, mut seen)| {
+            // The clip's travel does not carry the eye into a wall.
+            let eye = self.camera.position;
+            if let Some((way, far)) = (seen[0] - eye)
+                .try_normalize()
+                .map(|way| (way, seen[0].distance(eye)))
+                && let Some(hit) = self.rig.world.camera_ray(eye, way, far)
+            {
+                seen[0] = eye + way * (hit - crate::killcam::WALL_GAP).clamp(0.0, far);
+            }
+            seen
+        });
         if first {
             let camera = posed.unwrap_or(rest);
-            let place = crate::player_body::view_model_matrix(
-                self.camera.position + Vec3::Z * self.player_body.eye_drop,
-                yaw,
-                self.camera.pitch,
-                camera,
-            );
+            let place = pair.map(|p| p.0).unwrap_or_else(|| {
+                crate::player_body::view_model_matrix(
+                    self.camera.position + Vec3::Z * self.player_body.eye_drop,
+                    yaw,
+                    self.camera.pitch,
+                    camera,
+                )
+            });
             if self.player_body.view_shown.as_ref() != Some(&gear)
                 || !scene.has_actor(VIEW_MODEL_KEY)
             {
@@ -616,6 +655,68 @@ impl<A: AudioOut> Session<A> {
         } else if self.player_body.view_shown.take().is_some() {
             scene.retain_instances(&mut |k, _| k != VIEW_MODEL_KEY);
         }
+    }
+
+    /// Whether the player is dead and its body its own: not while the
+    /// killmove it dies by still holds it.
+    pub(super) fn death_view(&self) -> bool {
+        let me = GlobalFormId::new(0, crate::player_body::PLAYER_REF);
+        self.turn.is_dead()
+            && self.rig.mode() == Mode::Walk
+            && !self
+                .ai
+                .as_ref()
+                .is_some_and(|ai| ai.driver.combat.in_pair(me))
+    }
+
+    /// The dead player falls as a dead actor does, from the pose its body
+    /// is drawn in; alive again (a load), or moved from where it fell, it
+    /// stands, to fall again where it now is once the collision there is
+    /// in. A body not drawn yet (it died in first person) is awaited for
+    /// [`FALL_WAIT`], then falls from the skeleton's rest pose.
+    fn fall_dead_player(
+        &mut self,
+        dt: f32,
+        gear: Option<&Gear>,
+        (feet, yaw): (Vec3, f32),
+        scene: &mut dyn SceneSink,
+    ) {
+        use crate::player_body::{PLAYER_KEY, player_appearance, player_recipe};
+        let feet_now = self.rig.player().feet();
+        let moved = self.rig.fallen().is_some_and(|at| at != feet_now);
+        if !self.turn.is_dead() || moved {
+            self.rig.stand(scene);
+            self.player_body.fall_wait = 0.0;
+        }
+        if !self.death_view() || self.rig.fallen().is_some() {
+            return;
+        }
+        // Just moved, the scene's pose is still of the place left behind;
+        // and no floor holds a body before the collision there is in.
+        if moved || self.rig.is_held() {
+            return;
+        }
+        let pose = scene
+            .has_actor(PLAYER_KEY)
+            .then(|| scene.actor_pose(PLAYER_KEY))
+            .flatten();
+        if pose.is_none() && self.player_body.fall_wait < FALL_WAIT {
+            self.player_body.fall_wait += dt.max(0.0);
+            return;
+        }
+        let Some(a) = player_appearance(
+            &self.world,
+            gear,
+            self.player_body.look,
+            &self.player_body.features,
+        ) else {
+            return;
+        };
+        let skeleton = player_recipe(&a, gear).skeleton;
+        let xf = crate::ai::actor_matrix(feet, yaw, a.height);
+        let at = |name: &str| pose.as_ref().and_then(|p| p.get(name));
+        self.rig.fall(&skeleton, xf, &at);
+        self.player_body.fall_wait = 0.0;
     }
 
     /// Where the player sees from: its eye (`camera`, which the feet are
@@ -821,6 +922,9 @@ impl<A: AudioOut> Session<A> {
         if self.turn.is_dead() {
             rt.edit_controls(|c| c.ai_driven = false);
         }
+        let me = GlobalFormId::new(0, crate::player_body::PLAYER_REF);
+        let seated = self.furniture.busy() || ai.driver.ride_pose(me).is_some();
+        self.turn.set_seated(seated);
         if self.furniture.busy() {
             self.play
                 .acts
@@ -944,6 +1048,24 @@ impl<A: AudioOut> Session<A> {
                 Some(&self.rig.world),
                 self.audio.as_mut(),
             );
+            if let Some(r) = self.recording.as_mut() {
+                let me = rt.player();
+                for l in &o.landed {
+                    let b = &l.blow;
+                    // A stream lands a little every frame.
+                    if (b.attacker == me || b.target == me)
+                        && !(b.kind == crate::combat::BlowKind::Spell && b.damage < 2.0)
+                    {
+                        r.note(format!(
+                            "hit: {:08x} struck {:08x} for {:.0}: {:?}",
+                            b.attacker.local_id(),
+                            b.target.local_id(),
+                            b.damage,
+                            b.outcome
+                        ));
+                    }
+                }
+            }
         }
         if !o.world_blows.is_empty() {
             let impacts = self

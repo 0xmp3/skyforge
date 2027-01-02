@@ -178,7 +178,7 @@ pub(super) struct Scripted {
     /// The speaker's face files were asked for.
     warmed: bool,
     /// Said for an activation without the menu, begun in this space.
-    free: Option<SpaceKey>,
+    pub(super) free: Option<SpaceKey>,
 }
 
 impl Scripted {
@@ -488,6 +488,12 @@ impl<A: AudioOut> Session<A> {
         self.face_keys = active;
     }
 
+    /// How many lines said outside the dialogue menu had the player as
+    /// speaker.
+    pub fn player_lines(&self) -> u32 {
+        self.player_lines
+    }
+
     /// Takes the lines scripts asked for and moves the ones being said.
     fn update_scripted(
         &mut self,
@@ -574,6 +580,7 @@ impl<A: AudioOut> Session<A> {
                         ..
                     } => {
                         eprintln!("say {:08x}: {text:?}", s.speaker.local_id());
+                        self.player_lines += u32::from(s.speaker == me);
                         s.show(&text, forced, output);
                         s.voice = match (self.audio.as_mut(), &voice, mouth) {
                             (Some(audio), Some(v), Some(at)) => {

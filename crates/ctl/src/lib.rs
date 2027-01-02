@@ -7,6 +7,7 @@
 mod compare;
 #[cfg(unix)]
 mod game;
+mod report;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -87,7 +88,7 @@ enum Command {
     /// second).
     ///
     /// Keys: letters, digits, space, tab, esc, enter, shift, ctrl, alt, up,
-    /// down, left, right, f1, f5, f9; lmb and rmb are the left and right
+    /// down, left, right, f1, f5, f9, f10; lmb and rmb are the left and right
     /// mouse buttons. Example: skyforge-ctl keys 60 w shift
     Keys {
         frames: u32,
@@ -107,6 +108,11 @@ enum Command {
         #[arg(allow_hyphen_values = true)]
         dy: String,
     },
+    /// Puts the mouse's cursor at a point of the window, in pixels: where
+    /// `keys 1 lmb` then clicks in a menu.
+    ///
+    /// Example: skyforge-ctl cursor 300 240
+    Cursor { x: u32, y: u32 },
     /// Saves the next frame the window shows as a PNG, where no file is.
     ///
     /// Example: skyforge-ctl look before.png
@@ -131,7 +137,7 @@ enum Command {
     /// Runs a file of requests, one a line, and stops at the first refused.
     ///
     /// A line is `console <line>`, `keys <frames> <key>...`, `wait <frames>`,
-    /// `turn <dx> <dy>`, `look <file.png>`, `ready`, `state` or `stop`; blank
+    /// `turn <dx> <dy>`, `cursor <x> <y>`, `look <file.png>`, `ready`, `state` or `stop`; blank
     /// lines and lines starting with # are passed over. `ready` waits, as
     /// the command does. Example: skyforge-ctl run bug.txt
     Run {
@@ -150,12 +156,21 @@ enum Command {
         /// pixel red; no file may be there
         out: Option<PathBuf>,
     },
+    /// Prints a playtest report as text. Needs no game.
+    ///
+    /// The player's words, where it was made, the last minute by the second,
+    /// the slowest frames with their parts, and the stages and activations.
+    /// Example: skyforge-ctl report reports/2026-01-31_20-15-00
+    Report { folder: PathBuf },
 }
 
 /// Carries a command out, its answer written to `out`.
 pub fn execute(cli: Cli, out: &mut dyn Write) -> Result<()> {
     if let Command::Compare { a, b, out: picture } = &cli.command {
         return compare::run(a, b, picture.as_deref(), out);
+    }
+    if let Command::Report { folder } = &cli.command {
+        return report::report(folder, out);
     }
     #[cfg(unix)]
     return game::run(cli.socket, cli.command, out);

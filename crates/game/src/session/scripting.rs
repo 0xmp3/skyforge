@@ -199,6 +199,9 @@ impl<A: AudioOut> Session<A> {
             .host
             .runtime()
             .is_none_or(|rt| rt.player_controls().activate);
+        // The dead have no crosshair to activate with, nor has one in a
+        // killmove.
+        let may_activate = may_activate && !self.turn.is_dead() && !self.killcam.in_pair();
         if !may_activate {
             self.play.activate = None;
             self.prompt = None;
@@ -239,6 +242,13 @@ impl<A: AudioOut> Session<A> {
                 a.handlers,
                 describe(&a.action)
             );
+            if let Some(r) = self.recording.as_mut() {
+                r.note(format!(
+                    "activate {:08x}: {}",
+                    a.target.local_id(),
+                    describe(&a.action)
+                ));
+            }
             // A body is searched like a container; a living actor
             // the player sneaks up on is pickpocketed.
             let rt = sc.host.runtime();
@@ -354,6 +364,7 @@ impl<A: AudioOut> Session<A> {
             && let Some(names) = &self.names
         {
             self.prompt_view = Some((view.0, view.1, view.2, Instant::now()));
+            let started = Instant::now();
             let order = favor::aimed(&sc.host, limits, aim, scene, &self.rig.world);
             let target = match order {
                 Some(favor::Aimed::Place(_)) => None,
@@ -367,6 +378,7 @@ impl<A: AudioOut> Session<A> {
                     names,
                 ),
             };
+            crate::frame_parts::note("crosshair prompt", started.elapsed(), 0);
             let target_id = target.as_ref().map(|p| p.target);
             let prompt = match order {
                 Some(favor::Aimed::Place(_)) => Some(names.wait_here_text(&self.world).to_owned()),

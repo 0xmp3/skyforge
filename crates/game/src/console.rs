@@ -4,7 +4,7 @@
 //!
 //! Names and arguments are the original console's (UESP "Skyrim:Console";
 //! CK wiki "Category:Console Commands"); `state`, `near`, `frames`, `ai`,
-//! `lookat`, `cam`, `slowdisk` and `strike` are ours. This module reads
+//! `lookat`, `cam`, `slowdisk`, `report` and `strike` are ours. This module reads
 //! the line, `session/console.rs` carries it out.
 
 /// Longest line taken.
@@ -25,9 +25,14 @@ pub const COMMANDS: &[(&[&str], &str, &str)] = &[
         "references round the player, nearest first",
     ),
     (
+        &["report"],
+        "[words]",
+        "keeps the last minutes of play in a report, with the words",
+    ),
+    (
         &["frames"],
-        "[n]",
-        "what the last frames cost, by part, and the frame rate",
+        "[n|parts [on|off]]",
+        "what the last frames cost, by part; parts: the slow ones",
     ),
     (
         &["tgm", "togglegodmode"],
@@ -95,6 +100,7 @@ pub const COMMANDS: &[(&[&str], &str, &str)] = &[
         "sets an actor value's base",
     ),
     (&["kill", "killactor"], "", "kills the actor"),
+    (&["stagger"], "", "the actor reels, as from a power attack"),
     (
         &["resurrect", "resurrectactor"],
         "",

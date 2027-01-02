@@ -494,6 +494,8 @@ pub struct AiActor {
     /// The speed the animation moves the actor at, and the seconds since
     /// it was told ([`Ai::set_pace`]).
     pace: Option<(f32, f32)>,
+    /// [`Ai::set_speed_mult`].
+    speed_mult: f32,
     pub stats: ActorStats,
 }
 
@@ -981,6 +983,7 @@ impl Ai {
             greeted: false,
             shove: Vec3::ZERO,
             pace: None,
+            speed_mult: 1.0,
             stats: ActorStats::default(),
         });
     }
@@ -1662,6 +1665,20 @@ impl Ai {
             a.pace = pace
                 .filter(|p| p.is_finite())
                 .map(|p| (p.clamp(0.0, MAX_PACE), 0.0));
+        }
+    }
+
+    /// Scales the speed `reference` walks and runs at (its `SpeedMult`
+    /// and what it wears), until told again. Kept within 0 to
+    /// [`sky_physics::player::MAX_SPEED_SCALE`]; not a number counts
+    /// as 1.
+    pub fn set_speed_mult(&mut self, reference: GlobalFormId, mult: f32) {
+        if let Some(a) = self.actors.iter_mut().find(|a| a.reference == reference) {
+            a.speed_mult = if mult.is_finite() {
+                mult.clamp(0.0, sky_physics::player::MAX_SPEED_SCALE)
+            } else {
+                1.0
+            };
         }
     }
 
@@ -2538,6 +2555,9 @@ fn decide(a: &mut AiActor, at: Vec3, status: MoveStatus, t: &mut Tick<'_, '_>) -
 
     // 2. Procedure.
     let fights = a.combat.is_some();
+    if !fights && a.detour.is_none() {
+        look_again(a, at, status, t.host);
+    }
     let order = match a.procedure.as_mut() {
         // An escort judges by where it stands whether it is there: a fight
         // that leads over its place, and on, is not its arrival.
@@ -2822,7 +2842,13 @@ fn walk_body(a: &mut AiActor, order: Order, how: How, listed: bool, t: &mut Tick
     // The speed past which its turn would not bring it to what it heads
     // for.
     let mut bend = f32::INFINITY;
+    // What it is slowed by is no time to make way in either: one brought
+    // to a stand (two frost spells) goes on when that ends.
+    let slowed = dt * (1.0 - a.speed_mult).max(0.0);
     if strafe.is_some() {
+        if let Some(m) = &mut a.mover {
+            m.turning(slowed);
+        }
         let rate = a.turn_rate(want_gait, true);
         a.yaw = turn_toward(a.yaw, keep.unwrap_or(a.yaw), rate, dt);
     } else if wish != Vec2::ZERO {
@@ -2835,6 +2861,8 @@ fn walk_body(a: &mut AiActor, order: Order, how: How, listed: bool, t: &mut Tick
             && along < 0.5
         {
             m.turning(dt);
+        } else if let Some(m) = &mut a.mover {
+            m.turning(slowed);
         }
         // At speed `v` it goes round a circle of radius `v / rate`, and
         // the circle along its facing that meets a point `ahead` off has
@@ -2857,7 +2885,10 @@ fn walk_body(a: &mut AiActor, order: Order, how: How, listed: bool, t: &mut Tick
     let shove = std::mem::take(&mut a.shove);
     // The gait's speed, or the animation's pace when it moves the actor.
     let gait_of = |m: &Movement| speeds_of(m).forward;
-    let gait_speed = strafe.unwrap_or_else(|| gait_of(&a.movement()).min(bend));
+    let gait_speed = strafe.map_or_else(
+        || (gait_of(&a.movement()) * a.speed_mult).min(bend),
+        |s| s * a.speed_mult,
+    );
     // The capsule's own gait: what its speed scale is relative to.
     let base_speed = gait_of(&a.capsule.movement);
     if let Some((_, age)) = &mut a.pace {
@@ -3043,6 +3074,12 @@ fn walk_ended(
         allow,
         ..
     } = how;
+    // A travel whose place has moved on has not got there: it sets out
+    // again at the next tick.
+    if look_again(a, at, status, t.host) {
+        a.halt();
+        return None;
+    }
     a.procedure.as_mut()?.end_walk(&mut ProcInput {
         actor: a.reference,
         at,
@@ -3064,6 +3101,49 @@ fn walk_ended(
         rng: &mut a.rng,
         dt: 0.0,
     })
+}
+
+/// A travel to a place near a reference that has since gone elsewhere, as
+/// one who walks about does, sets out for where it is now, once it stands
+/// or its walk has ended (the CK wiki's "Travel (Procedure)": done when the
+/// actor gets to the location). Whether it did.
+///
+/// TODO(unverified): when the original looks for the reference again; it
+/// may turn after it on the way.
+fn look_again(a: &mut AiActor, at: Vec3, status: MoveStatus, host: &mut dyn AiHost) -> bool {
+    let actor = a.reference;
+    let Some(p) = &a.procedure else {
+        return false;
+    };
+    let over = p.phase == Phase::Standing || status == MoveStatus::Arrived;
+    if p.kind != ProcedureKind::Travel || !over {
+        return false;
+    }
+    let Some(location) = a.choice.as_ref().and_then(|c| c.location) else {
+        return false;
+    };
+    let reference = match location.place {
+        Location::NearReference(r) => Some(r),
+        Location::NearLinkedReference(kw) => host.linked_reference(actor, kw),
+        _ => None,
+    };
+    let Some(reference) = reference else {
+        return false;
+    };
+    let (Some(was), Some(now)) = (a.centre, host.way_to(actor, reference)) else {
+        return false;
+    };
+    let near = arrival_tolerance(location.radius);
+    if within(was, now, near) || within(at, now, near) {
+        return false;
+    }
+    a.centre = Some(now);
+    a.at_place = is_here(host, actor, reference);
+    a.procedure = Some(Procedure {
+        ordered: p.ordered,
+        ..Procedure::new(ProcedureKind::Travel)
+    });
+    true
 }
 
 /// Whether this walk is a static path's: its package's own walk (no
@@ -3319,15 +3399,15 @@ mod tests {
             let ends = (Vec3::new(50.0, 100.0, 0.0), goal, false);
             let far = (false, &mut rest);
             let r = run_search(&mut search, &nav, ends, far, &cfg, &mut budget, &mut stats);
-            (r.expect("ended"), budget.searches)
+            (r.expect("ended"), stats.path_nodes)
         };
         // West of the mesh: the walk there gains nothing, and rests.
         let west = Vec3::new(-9000.0, 100.0, 0.0);
-        assert!(run(west).0.is_err());
-        assert!(
-            run(west + Vec3::Y * 100.0).0.is_err(),
-            "the same walk rests"
-        );
+        let (first, expanded) = run(west);
+        assert!(first.is_err() && expanded > 0);
+        let (again, expanded) = run(west + Vec3::Y * 100.0);
+        assert!(again.is_err());
+        assert_eq!(expanded, 0, "the same walk rests");
         // East of it the mesh leads some of the way.
         let east = Vec3::new(9000.0, 100.0, 0.0);
         assert!(run(east).0.is_ok(), "another walk is searched");

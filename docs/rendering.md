@@ -40,6 +40,12 @@ skyforge-viewer --data "<Skyrim>/Data" --worldspace Tamriel --at 4 -3
   `--grids-to-load 5` is the original's `uGridsToLoad`.
 - The next ring in the direction of travel is prefetched.
 - Cells unload with hysteresis.
+- Intake is spread over frames (ours). Once the cells next to the camera's are
+  in, one finished cell is taken a frame. While the player sees the world, the
+  scene gets 3 ms a frame to upload ready models and textures, in the order
+  they were asked for, one of each at least; under a fade or a loading screen
+  there is no limit. A model may so appear some frames after its cell; its
+  collision does not wait for the upload.
 
 Landscape is drawn from `LAND`: heights, normals, vertex colours, and the base
 and alpha texture layers per quadrant through `LTEX` → `TXST`. Quadrants
@@ -666,6 +672,21 @@ skirt at (16771, -11943) disappears into the tundra grass; the road at
 (14802, -13257) meets the land along its `Dirt02` edge; at the stream bend
 in cell (3, -2) the pale `RiverbedEdge` decals along the banks end in
 cut edges.
+
+## Field of view
+
+The world is drawn with `fDefaultWorldFOV`, 65 by default (STEP,
+[Guide:Skyrim INI/Display](https://stepmodifications.org/wiki/Guide:Skyrim_INI/Display)),
+taken as degrees across a 4:3 screen: 51.1 high, the frustum of the
+killing blows' camera models (`meshes/cameras/killcam*.nif`). A wider
+screen keeps the height and sees more at the sides (about 81 degrees at
+16:9). TODO(unverified): that the original reads the number and the wider
+screen so. It and `fDefault1stPersonFOV` are read from the `[Display]`
+section of `Skyrim.ini` (`--ini`, or the instance's) and the
+`SkyrimPrefs.ini` beside it. The world map, character creation, the main
+menu's logo and the lock being picked keep the 65 degrees *high* they
+were composed with, whatever the ini says (TODO(unverified): the
+original's).
 
 ## The view model
 

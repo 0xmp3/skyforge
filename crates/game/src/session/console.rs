@@ -27,6 +27,7 @@ impl<A: AudioOut> Session<A> {
         if line.len() > console::MAX_LINE {
             return Err("the line is too long".into());
         }
+        let typed = line;
         let Some(line) = console::parse(line) else {
             return Ok(String::new());
         };
@@ -41,6 +42,13 @@ impl<A: AudioOut> Session<A> {
                 format!("unknown command: {}", line.command)
             });
         };
+        if name == "report" {
+            // The words as typed, commas and all.
+            let words = typed.trim().split_once(char::is_whitespace);
+            let words = words.map_or("", |w| w.1.trim().trim_matches('"'));
+            let report = self.report(words).map_err(|e| format!("{name}: {e}"));
+            return report.map(|folder| format!("report {folder} is being written"));
+        }
         self.run_command(name, &line)
             .map_err(|e| format!("{name}: {e}"))
     }
@@ -61,7 +69,7 @@ impl<A: AudioOut> Session<A> {
         match name {
             "state" => Ok(self.console_state()),
             "near" => self.console_near(&line.args),
-            "frames" => self.console_frames(line.args.first().map(String::as_str)),
+            "frames" => self.console_frames(&line.args),
             "slowdisk" => self.console_slow_disk(arg(0)?),
             "tgm" | "tcl" => self.console_toggle(name, line.target.as_deref()),
             "setstage" => self.console_set_stage(arg(0)?, arg(1)?),
@@ -370,7 +378,7 @@ impl<A: AudioOut> Session<A> {
         }
     }
 
-    fn open_menu(&self) -> &'static str {
+    pub(super) fn open_menu(&self) -> &'static str {
         let Some(ui) = self.ui.as_ref() else {
             return "none";
         };

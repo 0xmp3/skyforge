@@ -36,12 +36,15 @@ Done:
 - Interior and exterior cells, streaming, grass, terrain, landscape skirts and decals
 - Distant LOD (terrain, objects, water, trees, noise, fades)
 - Trees to `fTreeLoadDistance`, view distances from the game's inis, a cell's LOD kept until its models are in (#602)
+- The world is seen 65 degrees wide at 4:3 as in the original's settings, and the ini's fields of view are honoured
 
 Open:
 - Grass placement checks (#122); placed decals (#187); in-game check of skirts and decals (#204)
+- The fields of view of the first person arms, the world map and character creation are unverified (#668)
 - Large references, fades at the loaded grid, generated-LOD run (#160); strong popping, to compare with the original (#602)
 - Snow and moss over objects, shadows of lamps and indoors, trees in the wind (#516)
 - Frame rate in the open world: walking no longer leads where it was timed, only what the view holds is drawn, the HUD only when it changes and a scene at rest is looked over for its assets only in turns, so recording the passes is the largest part of the renderer's left; under vsync on Wayland a heavy frame is drawn ahead, not yet seen on a real screen (#602)
+- Hitches on new land: the scene's uploads have a time a frame and far cells come one a frame; the story manager's quest starts, the AI's intake and the walk over instances while loading still hitch (#602)
 
 ### Sky, weather and water
 
@@ -78,12 +81,14 @@ Done:
 - Word walls, claw doors, levers, gates, traps, explosions, burning oil
 - Movable statics that animate at a script's word, as the hall that falls in on Helgen's keep (#642)
 - The story manager's change of location, sent for the player (#514)
+- Remarks of bystanders are theirs, not the player's, and not always the same person's (#659)
 - A quest's shut-down stage runs whenever it stops, and its registered updates end with it
 - Opening: a new game plays to Helgen's keep, by itself as far as the dragon's attack
-- Hadvar's side plays from the keep to Riverwood and to Alvor's errand to the Jarl; Ralof's to the torture room
+- Hadvar's side plays from the keep to Riverwood and to Alvor's errand to the Jarl; Ralof's to Gerdur's errand and into her house
 
 Open:
-- On from Alvor's errand to Whiterun; Ralof's side past the torture room and to Riverwood (#288)
+- On from the errand to the Jarl to Whiterun (#288)
+- In Helgen's keep Ralof may lose to the archers by the water without end when the player does not fight (#288)
 - Main quest after Helgen: package procedures, events and natives still missing (#514)
 - Quest item and script rules, story manager events, alias filling (#516)
 - `SetStage` does not wait for the stage's fragments to run (#516)
@@ -143,17 +148,21 @@ Open:
 
 Done:
 - Melee, blocking, bows with arrows and quiver, dual wielding, combat styles, killmoves, difficulty, perks
+- Two-handed weapons swing at their speed, the dual power attack is three blows, and the inventory fills either hand (#659, #668)
 - Detection and sneaking, crime, arrests and jail, death, bleedout, blood on screen, actors and ground
 - Sprinting and blocking cost stamina, with a pause when it runs short
+- Worn weight and `SpeedMult` slow everybody; the player is staggered as others are
 - Fighters turn and face their foe; creatures use the attack that reaches; blows and arrows hit the world
 - A fight on sight asks for a free line to the enemy
-- The camera paths film the melee killmoves the player does and those done on it; `killmove` in the console starts one
+- The camera paths film the melee killmoves the player does and those done on it, looking at the body with each shot's own angle, and in first person the view follows the camera bone; `killmove` in the console starts one
+- The killmove shots' origin height and the body part they look at are unverified; some face and side shots still cut a head or leave one actor out (#659)
+- The dead player falls as a dead actor does, seen from behind, until the load
 
 Open:
 - Guards opening the cell door, jail details (#263); blood follow-ups (#351)
 - Crime edge cases (#306, #369); critical hits (#516); detection rules (#131, #493)
-- Worn weight does not slow anybody, and the player is never staggered (#516)
-- Ranged, magic, dragon and creature killing blows are not filmed, and the dead player has no fall (#642)
+- The stamina bar's blink, the Steed Stone's armor weight, Block Runner, and poise from armor when staggered (#516)
+- Ranged, magic, dragon and creature killing blows are not filmed; the death has no slow motion (#642)
 
 ### Items
 
@@ -236,6 +245,7 @@ Done:
 - Console commands that change the game: additem, equipitem, addspell, setstage, coc, player.moveto, setav, kill, resurrect, unlock, fw
 - Console commands for driving a session: set (hour, time scale, days, globals), player.setangle, lookat, activate, ai
 - Console commands for playtests: tgm and tcl for the player, near, frames (the last frames' cost and rate), slowdisk
+- Playtest recorder: the last minutes of play kept, F10 or `report` writes them with a picture, `skyforge-ctl report` reads them
 - Console: a free camera for pictures (tfc, cam) and a killing blow dealt as the fight's (strike)
 - Console socket (`--console-socket`): a program runs console lines, holds keys and mouse buttons, takes pictures and ends the game
 - The console in the game (the ~ key): the game's own movie, typed lines run, history, over play, menus and loading
@@ -244,6 +254,7 @@ Done:
 
 Open:
 - Limited character menu and its sounds, loading screen models (#288); journal leftovers (#284, #320)
+- Playtest recorder: playing a report again, and keeping it after a crash (#657)
 - Menu pause leftovers (#322); CLIK keys (#177); controls (#297)
 - Console: tai, hud and cull, and the rest of the original's commands; clicking a reference to select it; goals to play toward, replays and rebuilding in place for `skyforge-ctl` (#607)
 
