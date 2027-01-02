@@ -243,7 +243,7 @@ impl SunShadows {
 }
 
 /// The sun's direction as the shadows follow it: it stays until the sun
-/// has moved on by [`SUN_STEP`].
+/// has moved on by a tenth of a degree (`SUN_STEP`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SteadySun(Option<Vec3>);
 

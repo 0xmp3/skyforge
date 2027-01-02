@@ -290,7 +290,7 @@ light that is black takes no place.
 
 Not done: the movement amplitude (the CK wiki scales it by the ini setting
 `fFlickerMovement`, whose value no source used here gives), spotlights and their
-field of view (`XLIG`'s offset is not read), shadows.
+field of view (`XLIG`'s offset is not read), the lamps' shadows.
 
 ## The sun's shadows
 
@@ -309,13 +309,14 @@ sun where nothing in the map lies nearer to it (`shadow.rs`, `shadow_gpu.rs`,
   `SkyrimShaderPropertyFlags1` bit 9; 97 to 100% of the solid shapes of the
   buildings, clutter, trees, rocks, armor and bodies have it), with the holes of
   their alpha test. Not decals, effects, water, grass, what is blended without
-  a test, or what has faded to less than half (an invisible actor). The landscape casts none: the ini the game writes says
-  `bDrawLandShadows=0`. Both sides of a face cast, since many walls and rocks
-  are open at the back.
+  a test, or what has faded to less than half (an invisible actor). The
+  landscape casts none: the ini the game writes says `bDrawLandShadows=0`. Both
+  sides of a face cast, since many walls and rocks are open at the back.
 - **What receives**: the landscape, lit shapes and grass; the sun's light and
   gloss are dimmed, the ambient and the lamps are not. Distant LOD receives
   what the loaded cells throw on it (they end 8192 units from an eye at a cell's
-  border, short of the Ultra preset's distance) and casts none. By night the moon casts them. Under a sky only.
+  border, short of the Ultra preset's distance) and casts none. By night the
+  moon casts them. Under a sky only.
 - **Still edges**: a map covers the ball around all the camera sees up to its
   distance, with the eye well inside, so its texels keep their size as the
   camera turns and what is close stays in the finest map; it moves by whole

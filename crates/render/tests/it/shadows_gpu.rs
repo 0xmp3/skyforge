@@ -178,8 +178,12 @@ fn centre(px: &[u8]) -> u8 {
 /// Straight down on `at` from `height` above it (as near as the pitch
 /// goes).
 fn over(at: Vec3, height: f32) -> FlyCamera {
-    let mut c = FlyCamera::default();
-    c.pitch = -FlyCamera::PITCH_LIMIT;
+    let mut c = FlyCamera {
+        pitch: -FlyCamera::PITCH_LIMIT,
+        // The heights the tests use are chosen for this view.
+        fov_y: 65f32.to_radians(),
+        ..FlyCamera::default()
+    };
     c.position = at - c.forward() * height;
     c
 }
